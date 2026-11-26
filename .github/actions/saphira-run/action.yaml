@@ -198,6 +198,16 @@ runs:
         pip install "$GITHUB_ACTION_PATH/../../../src/python/saphirapy"
         # github-script steps see another action's path, so they get this one's from here.
         echo "action-path=$GITHUB_ACTION_PATH" >> "$GITHUB_OUTPUT"
+        echo "drake-version=$(python -c 'import importlib.metadata as m; print(m.version("drake"))')" >> "$GITHUB_OUTPUT"
+
+    # A script that names a model by a package://drake_models/... URL (GraspSelection1's YCB
+    # objects, say) makes Drake download its models archive. Keep it between runs; each Drake
+    # version pins its own archive, so the key changes with it.
+    - name: Cache Drake's downloaded models
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/drake/package_map
+        key: drake-package-map-${{ runner.os }}-${{ steps.install.outputs.drake-version }}
 
     - name: Run Saphira facade
       id: run-facade

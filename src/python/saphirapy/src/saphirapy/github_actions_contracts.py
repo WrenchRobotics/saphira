@@ -185,7 +185,16 @@ def build_cast_production_outputs(
                     }
                 )
 
-    # The detected production always runs, as the baseline the other cases compare against.
+    # The detected production always runs, as the baseline the other cases compare against, even
+    # when it has no related productions (GraspSelection1, for example), so conditions cases have
+    # a run under the default conditions to compare with.
+    baseline_productions = [
+        str(production)
+        for production in related_productions
+        if str(production) == detected_production or str(production) in alternative_productions
+    ]
+    if detected_production != "UNMAPPED" and detected_production not in baseline_productions:
+        baseline_productions.insert(0, detected_production)
     cast_productions: list[dict[str, Any]] = [
         {
             "production-class": str(production),
@@ -199,8 +208,7 @@ def build_cast_production_outputs(
                 )
             ),
         }
-        for production in related_productions
-        if str(production) == detected_production or str(production) in alternative_productions
+        for production in baseline_productions
     ]
     cast_productions.extend(
         {

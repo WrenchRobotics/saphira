@@ -42,9 +42,10 @@ def production_scenario(production_class_name: str) -> type[Scenario]:
 def validate_scenario(production_class_name: str, values: dict[str, Any]) -> dict[str, Any]:
     """Check values against the production's Scenario and return Brom's normalized form.
 
-    Only the given parameters come back, as plain JSON: floats, lists of floats, and poses with
-    ``xyz`` and ``rpy`` (a ``wxyz`` quaternion is converted). Raises ScenarioUnavailable naming
-    every problem.
+    Only the given parameters come back, as plain JSON: floats, lists of floats, poses with
+    ``xyz`` and ``rpy`` (a ``wxyz`` quaternion is converted), and choice IDs (brom_drake 1.2 and
+    later), which stay IDs until ``constructor_kwargs`` maps them on the runner. Raises
+    ScenarioUnavailable naming every problem.
     """
     scenario = production_scenario(production_class_name)
     try:
@@ -59,7 +60,8 @@ def validate_scenario(production_class_name: str, values: dict[str, Any]) -> dic
 def _metadata_value(value: Any) -> Any:
     if value is None:
         return DEFAULT_VALUE_LABEL
-    if isinstance(value, int | float):
+    # Numbers and choice IDs (the only strings a validated scenario holds) read as themselves.
+    if isinstance(value, int | float | str):
         return value
     return json.dumps(value, sort_keys=True, separators=(",", ":"))
 
