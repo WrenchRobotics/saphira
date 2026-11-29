@@ -26,8 +26,11 @@ jobs:
         include:
           - name: Motion Planning
             path-to-example-run: src/examples/motion_planning1/chem.py
+          # GraspSelection1 on a YCB object: the baseline is restaged, run, and reports Grasp Success.
+          # It has no related productions or swappable cast call, so only the baseline runs here;
+          # its YCB conditions cases come from the Wrench API.
           - name: Grasping
-            path-to-example-run: src/examples/grasping1/
+            path-to-example-run: src/examples/grasping2/ycb_grasp.py
           # Runs the custom metrics example, so its metrics stay working with every change.
           - name: Custom Metrics
             path-to-example-run: src/examples/custom_metrics1/chem_with_metrics.py
