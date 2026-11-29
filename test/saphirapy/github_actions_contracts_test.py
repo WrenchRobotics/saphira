@@ -250,7 +250,7 @@ class TestGitHubActionContracts(unittest.TestCase):
 
             summary = build_summary(str(results_directory))
 
-        self.assertIn("#### Custom Metric Warnings", summary)
+        self.assertIn("#### Metric Warnings", summary)
         self.assertIn(
             "- saphira_metrics raised KeyError: 'station' see stderr.log "
             "(`baseline-ChemLab1`, `production-ShelfPlanning1`)",
@@ -317,7 +317,7 @@ class TestGitHubActionContracts(unittest.TestCase):
 
             summary = build_summary(tmpdir)
 
-        self.assertNotIn("Custom Metric Warnings", summary)
+        self.assertNotIn("Metric Warnings", summary)
 
     def test_summary_separates_actor_variants_from_production_variants(self):
         with TemporaryDirectory() as tmpdir:

@@ -1,6 +1,6 @@
 # Custom metrics
 
-Saphira reports a few metrics on its own, such as how far a motion plan ends from its goal. Your own measures of success, like whether a grasp held, peak joint torque, or time to first contact, can be reported alongside them. Add a `saphira_metrics` function to the production script that `saphira-run` already points at. Saphira calls it on every case and compares the results with your default branch, just like its built-in metrics.
+Saphira reports a few metrics on its own, such as how far a motion plan ends from its goal or whether a GraspSelection1 grasp held. Your own measures of success, like whether a grasp held, peak joint torque, or time to first contact, can be reported alongside them. Add a `saphira_metrics` function to the production script that `saphira-run` already points at. Saphira calls it on every case and compares the results with your default branch, just like its built-in metrics.
 
 You don't install or import anything new. Your script still runs on its own with `python your_production.py`.
 
@@ -93,7 +93,7 @@ Saphira also saves the watcher's raw data and figures to disk before calling `sa
 
 If `saphira_metrics` raises an exception, returns something other than a dict, or returns values Saphira can't use, the case still passes or fails on its own outcome. Saphira records a warning instead:
 
-- **Job summary:** the **Custom Metric Warnings** list, with each distinct warning shown once and the cases it came from.
+- **Job summary:** the **Metric Warnings** list, with each distinct warning shown once and the cases it came from.
 - **Case's result JSON:** the `metric_warnings` field.
 - **Case's `stderr.log`:** the full traceback, when your function raised an exception.
 
@@ -122,6 +122,16 @@ For kinematic motion planning productions (`ChemLab1` and `ShelfPlanning1`), Sap
 | `Final Configuration Error` | |
 | `Joint Space Length of Plan` | |
 | `Cartesian Space Length of Plan` | m |
+
+For `GraspSelection1` (brom_drake 1.2.1 and later), Saphira reports whether the grasp held, judged from the object's state at the end of the run:
+
+| Metric | Better | Unit | Definition |
+|---|---|---|---|
+| `Grasp Success` | higher | 0 or 1 | 1 when `Final Object Speed` ≤ 0.05 and `Final Object Distance From Gripper` ≤ 0.05 |
+| `Final Object Speed` | lower | m/s | The object's linear speed |
+| `Final Object Distance From Gripper` | lower | m | From the object's center of mass to the gripper's grasp point, the midpoint of its finger pads (`production.calc_grasp_point_in_world()`) |
+
+A missed object rides GraspSelection1's floor down, so it ends fast and far away. If your script's drop phase is long enough for the floor to stop, a dropped object ends at rest, and only its distance shows the miss. An object that turned in the hand but is still held counts as a success. Your script must advance its `Simulator` to `production.config.script.total_time()`. A run that stops earlier gets a warning instead of these metrics.
 
 Your script can change how these behave:
 
@@ -162,3 +172,5 @@ Saphira calls `main()` itself and ignores the `if __name__ == "__main__":` block
 | `saphira_metrics returned str for 'name'` (or another type) | Convert the value to a number. For a pass/fail metric, return a `bool`. |
 | `… replaces Saphira's built-in metric of the same name` | Rename your metric, unless you meant to replace Saphira's value. |
 | `SAPHIRA_METRICS[…] …` | Fix the entry as the warning says. Allowed keys are `better`, `unit` and `tolerance`. |
+| `the simulation stopped at … before the script's total_time() …` | Advance the `Simulator` to `production.config.script.total_time()` in your GraspSelection1 script, so Saphira judges the grasp after the drop. |
+| `measuring Grasp Success failed …` | Read the traceback in the case's `stderr.log`. The case still reports its other metrics. |

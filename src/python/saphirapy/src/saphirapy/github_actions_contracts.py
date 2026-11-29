@@ -498,7 +498,7 @@ MAX_SUMMARY_METRIC_WARNINGS = 20
 
 
 def _append_metric_warnings(lines: list[str], rows: list[ResultRecord]) -> None:
-    """List each distinct custom-metric warning once, with the cases it came from."""
+    """List each distinct metric warning once, with the cases it came from."""
     cases_by_warning: dict[str, list[str]] = {}
     for row in rows:
         for warning in row["metric_warnings"]:
@@ -508,7 +508,7 @@ def _append_metric_warnings(lines: list[str], rows: list[ResultRecord]) -> None:
     if not cases_by_warning:
         return
 
-    lines.extend(["", "#### Custom Metric Warnings", ""])
+    lines.extend(["", "#### Metric Warnings", ""])
     for warning, cases in list(cases_by_warning.items())[:MAX_SUMMARY_METRIC_WARNINGS]:
         shown = ", ".join(f"`{case}`" for case in cases[:3])
         more = f" and {len(cases) - 3} more" if len(cases) > 3 else ""
