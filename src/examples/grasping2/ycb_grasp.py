@@ -19,12 +19,12 @@ import numpy as np
 from pydrake.all import Box, Cylinder, RigidTransform, RotationMatrix, Simulator, Sphere
 
 # Internal imports
-from brom_drake.all import GripperType, ObjectGeometry
+from brom_drake.all import GRIPPER_FINGER_PADS, GripperType, ObjectGeometry
 from brom_drake.productions.all import GraspSelection1
 
-# Distance from the Robotiq 2F-85's base frame to the center of its open finger pads,
-# along the gripper's approach (z) axis. The fingers close along the gripper's y axis.
-ROBOTIQ_2F_85_PAD_DEPTH = 0.13
+# Distance from the Robotiq 2F-85's base frame to the center of its open finger pads (its grasp
+# point), along the gripper's approach (z) axis. The fingers close along the gripper's y axis.
+ROBOTIQ_2F_85_PAD_DEPTH = GRIPPER_FINGER_PADS[GripperType.Robotiq_2f_85].p_BaseGraspPoint_open[2]
 
 
 def shape_corners(shape) -> np.ndarray:

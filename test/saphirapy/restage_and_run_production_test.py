@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 import saphirapy.restage_and_run_production as restage_module
 from saphirapy.restaging import BromRestagingManager
@@ -61,7 +61,7 @@ class TestRestageAndRunProduction(unittest.TestCase):
             self.assertIn("current_actors: []", manifest)
             self.assertIn("actor_variant: null", manifest)
             run_module_mock.assert_called_once()
-            collect_metrics_mock.assert_called_once_with(fake_production)
+            collect_metrics_mock.assert_called_once_with(fake_production, ANY)
 
     def test_restage_and_run_one_replaces_selected_actor_variant(self):
         with TemporaryDirectory() as tmpdir:

@@ -17,6 +17,7 @@ from saphirapy.custom_metrics import (
     defines_custom_metrics,
     merge_metrics,
 )
+from saphirapy.productions.evaluators.grasp_success import GraspSuccessEvaluator
 from saphirapy.productions.evaluators.offline_kinematic_motion_planning import (
     OfflineKinematicMotionPlanningEvaluator,
 )
@@ -142,7 +143,38 @@ def _flush_watcher(production) -> None:
             watcher._save_raw_data()
 
 
-def _collect_additional_metrics(production) -> dict[str, float]:
+# How to compare each built-in metric, whichever production family reported it.
+BUILTIN_METRIC_DEFINITIONS = {
+    **OfflineKinematicMotionPlanningEvaluator.METRIC_DEFINITIONS,
+    **GraspSuccessEvaluator.METRIC_DEFINITIONS,
+}
+
+
+def _collect_grasp_metrics(production, warnings: list[str]) -> dict[str, float]:
+    """Grasp Success and the final object state it is judged from, or a warning instead."""
+    evaluator = GraspSuccessEvaluator(production)
+    try:
+        reason = evaluator.unfinished_reason()
+        if reason is not None:
+            warnings.append(reason)
+            return {}
+        return evaluator.outcome().as_metrics()
+    except Exception as error:
+        # A failed measurement costs the case its grasp metrics, not its result.
+        traceback.print_exc()
+        warnings.append(
+            f"measuring Grasp Success failed ({type(error).__name__}: {error}), so the case "
+            "reports no grasp metrics"
+        )
+        return {}
+
+
+def _collect_additional_metrics(production, warnings: list[str] | None = None) -> dict[str, float]:
+    """Saphira's built-in metrics for the production's family; problems go to ``warnings``."""
+    if warnings is None:
+        warnings = []
+    if isinstance(production, brom_all.GraspSelection1):
+        return _collect_grasp_metrics(production, warnings)
     if production is None or not isinstance(
         production, brom_all.KinematicMotionPlanningProduction
     ):
@@ -182,12 +214,15 @@ def collect_case_metrics(
                 "saphira_metrics ran without it"
             )
 
-    builtin_values = _collect_additional_metrics(production)
-    builtin_definitions = (
-        OfflineKinematicMotionPlanningEvaluator.METRIC_DEFINITIONS if builtin_values else {}
-    )
+    builtin_warnings: list[str] = []
+    builtin_values = _collect_additional_metrics(production, builtin_warnings)
+    builtin_definitions = {
+        name: definition
+        for name, definition in BUILTIN_METRIC_DEFINITIONS.items()
+        if name in builtin_values
+    }
     custom = collect_custom_metrics(restaged_module, production)
-    custom.warnings[:0] = flush_warnings
+    custom.warnings[:0] = flush_warnings + builtin_warnings
     return merge_metrics(builtin_values, builtin_definitions, custom)
 
 
@@ -288,7 +323,7 @@ def restage_and_run_one(
     if metric_warnings:
         result["metric_warnings"] = metric_warnings
         for warning in metric_warnings:
-            print(f"Saphira custom metrics: {warning}", file=sys.stderr)
+            print(f"Saphira metrics: {warning}", file=sys.stderr)
 
     return result
 

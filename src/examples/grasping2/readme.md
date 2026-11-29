@@ -16,4 +16,8 @@ With the `conditions` kind, Saphira can run the same script against the other ob
 | `ycb_010_potted_meat_can` | Potted meat can |
 
 The grasp selection algorithm is a plain function, `top_down_grasp`, that only reads the object's
-collision shapes, so it works for every object in the catalog.
+collision shapes, so it works for every object in the catalog. It places the gripper's finger pads,
+not its wrist, using the grasp point brom_drake's `GRIPPER_FINGER_PADS` table gives for the 2F-85.
+
+Each case reports Saphira's built-in `Grasp Success` metric (1 when the object is still held at
+the end of the run), with `Final Object Speed` and `Final Object Distance From Gripper`.

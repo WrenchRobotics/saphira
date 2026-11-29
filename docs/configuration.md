@@ -85,7 +85,7 @@ Arguments your script passes for the same parameters are removed from the call, 
 | `ycb_009_gelatin_box` | YCB gelatin box |
 | `ycb_010_potted_meat_can` | YCB potted meat can |
 
-The catalog lists the YCB objects that Drake ships and GraspSelection1's Robotiq 2F-85 gripper can grasp. A case such as `{"path_to_object": "ycb_009_gelatin_box"}` runs your algorithm on the gelatin box instead of your script's object.
+The catalog lists the YCB objects that Drake ships and GraspSelection1's Robotiq 2F-85 gripper can grasp. A case such as `{"path_to_object": "ycb_009_gelatin_box"}` runs your algorithm on the gelatin box instead of your script's object. Every GraspSelection1 case also reports `Grasp Success`, whether the object was still held at the end of the run (see [Saphira's built-in metrics](custom-metrics.md#saphiras-built-in-metrics)).
 
 Your own script may use any model file or `package://` URL for `path_to_object`, for example `package://drake_models/ycb/010_potted_meat_can.sdf`. The first run that uses a `drake_models` URL downloads Drake's models archive from github.com, so the runner needs network access. `saphira-run` caches the download (`~/.cache/drake/package_map`) for later runs with the same Drake version. See [src/examples/grasping2](../src/examples/grasping2) for a complete script.
 
