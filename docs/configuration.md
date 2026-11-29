@@ -53,7 +53,7 @@ Every run includes the baseline: your production as written. `kinds` adds more c
 
 ## Conditions cases
 
-A conditions case runs the same production and cast with different values for some of the production's initial conditions. The production declares which conditions may change in its brom_drake `Scenario` (brom_drake 1.1.0 and later), with each parameter's type, units and allowed range. Brom's own productions (ChemLab1, ChemLab2, ChemLab3, ShelfPlanning1 and CornellTech1) already declare one; the brom_drake documentation's Scenarios page shows how to declare one for a new production. Each parameter must be a keyword argument of the production's constructor.
+A conditions case runs the same production and cast with different values for some of the production's initial conditions. The production declares which conditions may change in its brom_drake `Scenario` (brom_drake 1.1.0 and later), with each parameter's type, units and allowed range. Brom's own productions (ChemLab1, ChemLab2, ChemLab3, ShelfPlanning1, CornellTech1 and GraspSelection1) already declare one; the brom_drake documentation's Scenarios page shows how to declare one for a new production. Each parameter must be a keyword argument of the production's constructor.
 
 A case carries its values in `scenario-json`, a JSON object from parameter name to value:
 
@@ -61,7 +61,7 @@ A case carries its values in `scenario-json`, a JSON object from parameter name 
 {"shelf_pose": {"xyz": [0.05, 1.05, 0.65], "rpy": [0.0, 0.0, 1.5708]}, "table_height": 0.2}
 ```
 
-Values are numbers, lists of numbers, poses (`xyz` with either `rpy` or a scalar-first `wxyz` quaternion), or `null` for the production's default. Before a case runs, Saphira checks its values with the production's `Scenario`: a case with an unknown parameter, a value of the wrong type, or one outside its range is skipped with a warning in the job summary. The restaged production then receives the values as constructor arguments:
+Values are numbers, lists of numbers, poses (`xyz` with either `rpy` or a scalar-first `wxyz` quaternion), choice IDs, or `null` for the production's default. A choice ID picks one entry from a list the production declares, such as an object to grasp (see [Grasped objects](#grasped-objects)). It is lowercase letters, digits and underscores, at most 64 characters, and never a path or URL. Before a case runs, Saphira checks its values with the production's `Scenario`: a case with an unknown parameter, a value of the wrong type, one outside its range, or a choice ID the production does not declare is skipped with a warning in the job summary. The restaged production then receives the values as constructor arguments:
 
 ```python
 production = ShelfPlanning1(
@@ -71,6 +71,23 @@ production = ShelfPlanning1(
 ```
 
 Arguments your script passes for the same parameters are removed from the call, and so are arguments the scenario rules out: setting `start_pose` removes `start_configuration`. The values are recorded in the case's result JSON (`scenario`) and restaging manifest.
+
+### Grasped objects
+
+`GraspSelection1` (brom_drake 1.2.0 and later) tests a grasp selection algorithm on one object. Its `Scenario` has two parameters:
+
+- `path_to_object`: a choice ID from its object catalog. brom_drake replaces the ID with the object's `package://drake_models/ycb/...` URL when the restaged file runs.
+- `grasp_gripper_command`: a list of one number from 0 (open) to 1 (closed).
+
+| Choice ID | Object |
+| --- | --- |
+| `ycb_005_tomato_soup_can` | YCB tomato soup can |
+| `ycb_009_gelatin_box` | YCB gelatin box |
+| `ycb_010_potted_meat_can` | YCB potted meat can |
+
+The catalog lists the YCB objects that Drake ships and GraspSelection1's Robotiq 2F-85 gripper can grasp. A case such as `{"path_to_object": "ycb_009_gelatin_box"}` runs your algorithm on the gelatin box instead of your script's object.
+
+Your own script may use any model file or `package://` URL for `path_to_object`, for example `package://drake_models/ycb/010_potted_meat_can.sdf`. The first run that uses a `drake_models` URL downloads Drake's models archive from github.com, so the runner needs network access. `saphira-run` caches the download (`~/.cache/drake/package_map`) for later runs with the same Drake version. See [src/examples/grasping2](../src/examples/grasping2) for a complete script.
 
 ## Fanout source
 

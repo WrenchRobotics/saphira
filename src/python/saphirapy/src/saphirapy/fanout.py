@@ -54,6 +54,10 @@ _MAX_SCENARIO_PARAMETERS = 50
 _MAX_SCENARIO_VECTOR_LENGTH = 64
 # The orientation and position keys of a Brom PoseParam value.
 _POSE_KEYS = frozenset({"xyz", "rpy", "wxyz"})
+# The ID of one of a Brom ChoiceParam's declared choices (an object from a catalog, say). The
+# Wrench API and brom_drake check IDs with the same pattern. Only an ID travels; Brom maps it to
+# its value (a package:// URL) on the runner, so a case can never name a path or URL itself.
+_SCENARIO_CHOICE = re.compile(r"^[a-z0-9][a-z0-9_]{0,63}$")
 
 
 class FanoutRemoteError(RuntimeError):
@@ -305,8 +309,10 @@ def _scenario_shape_problems(scenario: Any) -> list[str]:
     """Check that scenario values are plain data of the shapes Brom's parameter types take.
 
     Values are numbers (FloatParam), lists of numbers (VectorParam), pose objects with ``xyz``
-    and ``rpy`` or ``wxyz`` lists (PoseParam), or null for "the production's default". Whether
-    a name, type or range fits the production is for its Scenario to decide.
+    and ``rpy`` or ``wxyz`` lists (PoseParam), choice IDs such as ``"ycb_009_gelatin_box"``
+    (ChoiceParam), or null for "the production's default". A choice ID is the only string
+    allowed, and only as a parameter's whole value, never inside a list or pose. Whether a name,
+    type, range or choice fits the production is for its Scenario to decide.
     """
     if not isinstance(scenario, dict):
         return ["must be an object of parameter values"]
@@ -323,12 +329,20 @@ def _scenario_shape_problems(scenario: Any) -> list[str]:
                 problems.append(
                     f'{name} must be a pose like {{"xyz": [x, y, z], "rpy": [r, p, y]}}'
                 )
+        elif isinstance(value, str):
+            if not _SCENARIO_CHOICE.fullmatch(value):
+                problems.append(
+                    f"{name} must be a choice ID of lowercase letters, digits and underscores, "
+                    "not a path or other text"
+                )
         elif not (
             value is None
             or _is_number(value)
             or _is_number_list(value, _MAX_SCENARIO_VECTOR_LENGTH)
         ):
-            problems.append(f"{name} must be a number, a list of numbers, a pose, or null")
+            problems.append(
+                f"{name} must be a number, a list of numbers, a pose, a choice ID, or null"
+            )
     return problems
 
 
