@@ -78,7 +78,7 @@ jobs:
           report-mode: none
           kinds: productions
           max-concurrency: '2'
-          run-timeout-seconds: '600'
+          run-timeout-seconds: '300'
           python-version: ${{ env.PYTHON_VERSION }}
           name: Starter ${{ matrix.production }}
 
