@@ -1,0 +1,56 @@
+import unittest
+
+from brom_drake.productions.all import (
+    ChemLab1,
+    ChemLab2,
+    CornellTech1,
+    GraspSelection1,
+    KinematicMotionPlanningProduction,
+    OfflineDynamicMotionPlanningProduction,
+    ShelfPlanning1,
+)
+
+from saphirapy.productions.relationships import (
+    ALL_SUPPORTED_PRODUCTIONS,
+    RELATED_PRODUCTIONS,
+    STANDALONE_PRODUCTIONS,
+    related_production_names,
+    supported_production_infos,
+)
+
+
+class TestRelatedProductions(unittest.TestCase):
+    def test_the_derived_map_equals_the_hand_written_one_it_replaced(self):
+        self.assertEqual(
+            RELATED_PRODUCTIONS,
+            {
+                KinematicMotionPlanningProduction: [ChemLab1, ShelfPlanning1],
+                OfflineDynamicMotionPlanningProduction: [ChemLab2, CornellTech1],
+            },
+        )
+
+    def test_grasp_selection1_is_supported_with_no_related_productions(self):
+        self.assertEqual(STANDALONE_PRODUCTIONS, [GraspSelection1])
+        self.assertIn(GraspSelection1, ALL_SUPPORTED_PRODUCTIONS)
+        self.assertEqual(related_production_names(GraspSelection1), [])
+
+    def test_the_supported_set_is_the_five_productions(self):
+        self.assertEqual(
+            {prod.__name__ for prod in ALL_SUPPORTED_PRODUCTIONS},
+            {"ChemLab1", "ShelfPlanning1", "ChemLab2", "CornellTech1", "GraspSelection1"},
+        )
+
+    def test_related_names_leave_out_the_production_itself(self):
+        self.assertEqual(related_production_names(ShelfPlanning1), ["ChemLab1"])
+        self.assertEqual(related_production_names(ChemLab2), ["CornellTech1"])
+
+    def test_every_supported_entry_has_a_starter(self):
+        infos = supported_production_infos()
+        self.assertEqual({info.production_class for info in infos}, ALL_SUPPORTED_PRODUCTIONS)
+        for info in infos:
+            with self.subTest(production=info.name):
+                self.assertTrue(info.starter)
+
+
+if __name__ == "__main__":
+    unittest.main()

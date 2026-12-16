@@ -3,7 +3,7 @@ import ast
 import json
 from pathlib import Path
 
-from saphirapy.productions.relationships import RELATED_PRODUCTIONS
+from saphirapy.productions.relationships import RELATED_PRODUCTIONS, STANDALONE_PRODUCTIONS
 from saphirapy.restaging import BromRestagingManager
 
 
@@ -12,8 +12,9 @@ def detect_production_mapping(target_file: Path) -> dict:
     Detect production mapping information from a target file.
 
     Returns a dictionary with keys:
-    - status: one of "ok", "unmapped", "not_found"
-    - detected_parent_class: parent class name from RELATED_PRODUCTIONS or None
+    - status: one of "ok" (Saphira supports the production), "unmapped", "not_found"
+    - detected_parent_class: parent class name from RELATED_PRODUCTIONS, or None for a
+      standalone production such as GraspSelection1
     - detected_production_class: concrete detected production class name or None
     - related_productions: list of related production class names
     """
@@ -55,6 +56,16 @@ def detect_production_mapping(target_file: Path) -> dict:
                     prod.__name__ for prod in RELATED_PRODUCTIONS[parent_class]
                 ],
             }
+
+    # A standalone production is supported but has no related productions: its fanout is
+    # conditions cases only.
+    if detected_class in STANDALONE_PRODUCTIONS:
+        return {
+            "status": "ok",
+            "detected_parent_class": None,
+            "detected_production_class": detected_class_name,
+            "related_productions": [],
+        }
 
     return {
         "status": "unmapped",

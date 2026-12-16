@@ -249,7 +249,8 @@ class GraspSelectionRestagingTest(unittest.TestCase):
 
     def test_the_production_runs_as_the_baseline_without_related_productions(self):
         detection = detect_production_mapping(EXAMPLE)
-        self.assertEqual(detection["status"], "unmapped")
+        self.assertEqual(detection["status"], "ok")
+        self.assertIsNone(detection["detected_parent_class"])
         self.assertEqual(detection["detected_production_class"], "GraspSelection1")
 
         outputs = build_cast_production_outputs(json.dumps(detection), EXAMPLE, True, True)
