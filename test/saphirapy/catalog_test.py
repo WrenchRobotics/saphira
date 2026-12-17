@@ -6,7 +6,7 @@ import unittest
 from importlib.metadata import version
 from pathlib import Path
 
-from saphirapy.catalog import build_catalog, main
+from saphirapy.catalog import build_catalog, main, missing_productions
 from saphirapy.detect_production_map import detect_production_mapping
 
 SUPPORTED = ["GraspSelection1", "ChemLab1", "ShelfPlanning1", "ChemLab2", "CornellTech1"]
@@ -97,6 +97,28 @@ class TestCatalog(unittest.TestCase):
             output = Path(directory) / "saphira-productions.json"
             self.assertEqual(main(["--output", str(output)]), 0)
             self.assertEqual(json.loads(output.read_text()), self.catalog)
+
+    def test_missing_productions_lists_what_an_earlier_catalog_had(self):
+        previous = {"productions": [{"name": "ChemLab1"}, {"name": "OldLab"}, {"name": "ChemLab2"}]}
+        self.assertEqual(missing_productions(previous, self.catalog), ["OldLab"])
+        self.assertEqual(missing_productions(self.catalog, self.catalog), [])
+
+    def test_main_fails_when_a_production_was_dropped(self):
+        with tempfile.TemporaryDirectory() as directory:
+            previous = Path(directory) / "previous.json"
+            output = Path(directory) / "saphira-productions.json"
+            dropped = {"productions": self.catalog["productions"] + [{"name": "OldLab"}]}
+            previous.write_text(json.dumps(dropped))
+            self.assertEqual(
+                main(["--require-superset-of", str(previous), "--output", str(output)]), 1
+            )
+            self.assertFalse(output.exists())
+
+            previous.write_text(json.dumps(self.catalog))
+            self.assertEqual(
+                main(["--require-superset-of", str(previous), "--output", str(output)]), 0
+            )
+            self.assertTrue(output.exists())
 
     def test_it_runs_as_a_module(self):
         completed = subprocess.run(

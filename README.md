@@ -10,7 +10,7 @@ You need:
 
 - A GitHub repository where you can add workflows and Actions secrets.
 - A Python script in that repository that builds and simulates a brom_drake production. Saphira currently supports `ChemLab1` and `ShelfPlanning1` (kinematic motion planning), `ChemLab2` and `CornellTech1` (offline dynamic motion planning), and `GraspSelection1` (grasping). [`src/examples/motion_planning1/chem.py`](src/examples/motion_planning1/chem.py) is a working example, and brom_drake ships a starter script for each of these productions. `python -m saphirapy.catalog` lists them, with each starter's text.
-- A script that works on Python 3.14 with brom_drake 1.2.5 or a later 1.x release. Saphira installs both for you when it runs.
+- A script that works on Python 3.14 with brom_drake 1.2.5. Saphira installs both for you when it runs: each Saphira release runs one exact brom_drake version, so install the same one locally (`pip install brom_drake==1.2.5`). If your workflow installs a different version, the run warns you and names the Saphira release that pins yours.
 
 Saphira is in alpha and free to start. Every account begins on the free plan, which allows 50 fanout calls a month for each kind of corner case (productions, casts and conditions). When a kind's limit is used up, your runs still pass or fail on their own results, and Saphira says which kind was left out and when the limit resets.
 
@@ -68,7 +68,9 @@ jobs:
           api-key: ${{ secrets.WRENCH_SAPHIRA_API_KEY }}
 ```
 
-If your default branch is not `main`, change it under `push`. If your script imports nothing beyond brom_drake and its dependencies, leave out the two install steps. Any pip command works (`pip install -e .`, for example), as long as it runs before saphira-run. saphira-run does not activate virtual environments, so a tool that makes its own (Poetry, uv) must install into the Python 3.14 that `setup-python` provides instead: `uv pip install --system`, or `poetry config virtualenvs.create false` before `poetry install`.
+If your default branch is not `main`, change it under `push`. `@v0` follows the newest Saphira release; to keep the same Saphira and brom_drake until you choose to upgrade, use an exact release such as `saphira-run@v0.3.0`.
+
+If your script imports nothing beyond brom_drake and its dependencies, leave out the two install steps. Any pip command works (`pip install -e .`, for example), as long as it runs before saphira-run. saphira-run does not activate virtual environments, so a tool that makes its own (Poetry, uv) must install into the Python 3.14 that `setup-python` provides instead: `uv pip install --system`, or `poetry config virtualenvs.create false` before `poetry install`.
 
 ### 4. See your first report
 

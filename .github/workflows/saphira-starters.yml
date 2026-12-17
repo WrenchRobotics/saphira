@@ -18,7 +18,7 @@ on:
       - '.github/actions/saphira-run/**'
       - '.github/workflows/saphira-starters.yml'
   schedule:
-    # Weekly, to catch a new brom_drake release within the pin.
+    # Weekly, to catch changes outside this repository, such as Drake's downloaded models.
     - cron: '17 6 * * 1'
   workflow_dispatch:
 
@@ -29,6 +29,35 @@ env:
   PYTHON_VERSION: '3.14'
 
 jobs:
+  supported-list:
+    name: No production dropped since the last release
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: src/python/saphirapy/pyproject.toml
+
+      - name: Compare with the last release's catalog
+        run: |
+          set -euo pipefail
+          python -m pip install src/python/saphirapy
+          # The same check release.yml makes, caught here before a release is tagged.
+          previous="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName 2>/dev/null || true)"
+          if [ -z "$previous" ] || ! gh release download "$previous" --repo "$GITHUB_REPOSITORY" --pattern saphira-productions.json --dir previous 2>/dev/null; then
+            echo "::notice::The last release has no saphira-productions.json yet, so there is nothing to compare with."
+            exit 0
+          fi
+          python -m saphirapy.catalog --require-superset-of previous/saphira-productions.json --output saphira-productions.json
+          echo "Every production $previous supports is still supported." >> "$GITHUB_STEP_SUMMARY"
+
   starter:
     runs-on: ubuntu-latest
     name: First run of the ${{ matrix.production }} starter

@@ -54,6 +54,14 @@ def build_catalog() -> dict:
     }
 
 
+def missing_productions(previous: dict, current: dict) -> list[str]:
+    """Productions an earlier catalog supported that this one does not, in the earlier order."""
+    names = {entry["name"] for entry in current.get("productions", [])}
+    return [
+        entry["name"] for entry in previous.get("productions", []) if entry["name"] not in names
+    ]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Print the brom_drake productions Saphira supports as JSON."
@@ -61,9 +69,30 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--output", type=Path, help="Write the JSON to this file instead of standard output."
     )
+    parser.add_argument(
+        "--require-superset-of",
+        type=Path,
+        metavar="PREVIOUS_JSON",
+        help=(
+            "Fail if a production this earlier saphira-productions.json supports is missing, "
+            "so a script that ran under an earlier release keeps running."
+        ),
+    )
     args = parser.parse_args(argv)
 
-    text = json.dumps(build_catalog(), indent=2) + "\n"
+    catalog = build_catalog()
+    if args.require_superset_of:
+        previous = json.loads(args.require_superset_of.read_text())
+        missing = missing_productions(previous, catalog)
+        if missing:
+            print(
+                f"::error::Saphira no longer supports {', '.join(missing)}, which "
+                f"{args.require_superset_of} supports.",
+                flush=True,
+            )
+            return 1
+
+    text = json.dumps(catalog, indent=2) + "\n"
     if args.output:
         args.output.write_text(text)
     else:
