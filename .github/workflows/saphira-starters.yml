@@ -1,0 +1,132 @@
+name: Saphira Starters
+
+# Runs brom_drake's starter script for every production Saphira supports through saphira-run, as a
+# new user's first run would: the setup page's picker hands out these scripts, so a starter that
+# stops running under Saphira breaks the first-run promise. The starters come from the brom_drake
+# version saphirapy's pin installs.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/python/saphirapy/**'
+      - '.github/actions/saphira-run/**'
+      - '.github/workflows/saphira-starters.yml'
+  pull_request:
+    paths:
+      - 'src/python/saphirapy/**'
+      - '.github/actions/saphira-run/**'
+      - '.github/workflows/saphira-starters.yml'
+  schedule:
+    # Weekly, to catch changes outside this repository, such as Drake's downloaded models.
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: '3.14'
+
+jobs:
+  supported-list:
+    name: No production dropped since the last release
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: src/python/saphirapy/pyproject.toml
+
+      - name: Compare with the last release's catalog
+        run: |
+          set -euo pipefail
+          python -m pip install src/python/saphirapy
+          # The same check release.yml makes, caught here before a release is tagged.
+          previous="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName 2>/dev/null || true)"
+          if [ -z "$previous" ] || ! gh release download "$previous" --repo "$GITHUB_REPOSITORY" --pattern saphira-productions.json --dir previous 2>/dev/null; then
+            echo "::notice::The last release has no saphira-productions.json yet, so there is nothing to compare with."
+            exit 0
+          fi
+          python -m saphirapy.catalog --require-superset-of previous/saphira-productions.json --output saphira-productions.json
+          echo "Every production $previous supports is still supported." >> "$GITHUB_STEP_SUMMARY"
+
+  starter:
+    runs-on: ubuntu-latest
+    name: First run of the ${{ matrix.production }} starter
+    strategy:
+      fail-fast: false
+      matrix:
+        production: [ChemLab1, ShelfPlanning1, ChemLab2, CornellTech1, GraspSelection1]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: src/python/saphirapy/pyproject.toml
+
+      - name: Write the starter
+        id: starter
+        env:
+          PRODUCTION: ${{ matrix.production }}
+        run: |
+          set -euo pipefail
+          python -m pip install src/python/saphirapy
+          python -m saphirapy.catalog --output saphira-productions.json
+          path="$(python - <<'EOF'
+          import json, os, pathlib
+          catalog = json.loads(pathlib.Path("saphira-productions.json").read_text())
+          entry = next(e for e in catalog["productions"] if e["name"] == os.environ["PRODUCTION"])
+          path = pathlib.Path("starters") / entry["starter"]
+          path.parent.mkdir(exist_ok=True)
+          path.write_text(entry["starter_text"])
+          print(path)
+          EOF
+          )"
+          echo "path=$path" >> "$GITHUB_OUTPUT"
+          echo "brom_drake $(python -c 'import json; print(json.load(open("saphira-productions.json"))["brom_drake_version"])')" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run Saphira on the starter
+        id: saphira
+        uses: ./.github/actions/saphira-run
+        with:
+          path-to-example-run: ${{ steps.starter.outputs.path }}
+          fanout-source: local
+          # Only this job's summary: these runs are checks, not reports anyone reads.
+          report-mode: none
+          kinds: productions
+          max-concurrency: '2'
+          run-timeout-seconds: '300'
+          python-version: ${{ env.PYTHON_VERSION }}
+          name: Starter ${{ matrix.production }}
+
+      - name: Require the starter's own production to pass
+        env:
+          RESULTS: ${{ steps.saphira.outputs.results-directory }}
+          PRODUCTION: ${{ matrix.production }}
+        run: |
+          set -euo pipefail
+          # The related productions run the same script in another scene, where a plan for this
+          # one may not exist; only the starter's own production must pass.
+          python - <<'EOF'
+          import json, os, pathlib, sys
+          production = os.environ["PRODUCTION"]
+          results = [json.loads(p.read_text()) for p in pathlib.Path(os.environ["RESULTS"]).rglob("*.json")]
+          own = [r for r in results if r.get("cast_production_name") == f"production-{production}"]
+          if not own:
+              sys.exit(f"::error::No result for production-{production}.")
+          if own[0].get("status") != "passed":
+              sys.exit(f"::error::The {production} starter's own run was {own[0].get('status')!r}, not 'passed'.")
+          print(f"The {production} starter passed under Saphira.")
+          EOF

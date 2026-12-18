@@ -121,6 +121,7 @@ class BuildReportTest(unittest.TestCase):
                 fanout_request_id="0b6f3c2e-7f1a-4c55-9d0e-5a4b3c2d1e0f",
                 artifact_id="1234",
                 artifact_name="saphira-facade-grasping",
+                brom_drake_version="1.2.5",
             )
 
         self.assertEqual(body["schema_version"], 1)
@@ -135,6 +136,7 @@ class BuildReportTest(unittest.TestCase):
         })
         self.assertEqual(body["artifact"], {"id": 1234, "name": "saphira-facade-grasping"})
         self.assertIn("saphira_version", body)
+        self.assertEqual(body["brom_drake_version"], "1.2.5")
         self.assertEqual(body["results"], [
             {
                 "production": "actor-ChemLab1-rrt",

@@ -29,6 +29,12 @@ from .syntax_tree.cast_member_option import CastMemberOption
 from .utils import identify_algorithm_type
 from .productions.cast_member_registry import get_alternatives_for_type
 
+
+def _is_production_class_name(name: str) -> bool:
+    """Whether brom_drake.productions.all exports a production class by this name."""
+    candidate = getattr(brom_all, name, None)
+    return isinstance(candidate, type) and issubclass(candidate, brom_all.BaseProduction)
+
 class BromRestagingManager:
     """
     **Description*
@@ -355,6 +361,13 @@ class BromRestagingManager:
                 for alias in node.names:
                     imported_class_names.append(alias.asname or alias.name)
 
+            # brom_drake.all re-exports every production alongside everything else (planners, grippers),
+            # so only the names that are production classes count. brom_drake's starters import this way.
+            elif isinstance(node, ast.ImportFrom) and node.module == "brom_drake.all":
+                for alias in node.names:
+                    if _is_production_class_name(alias.name):
+                        imported_class_names.append(alias.asname or alias.name)
+
         return imported_class_names
 
     def find_production_instances(self, tree: ast.AST) -> List[ProductionReference]:
@@ -470,7 +483,9 @@ class BromRestagingManager:
         # First, we need to replace the import statement for the original production class with an import statement for the new production class if they are different.
         # We will look for import statements that import the original production class and modify them to import the new production class instead.
         for node in ast.walk(out):
-            if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("brom_drake.productions"):
+            if isinstance(node, ast.ImportFrom) and node.module and (
+                node.module.startswith("brom_drake.productions") or node.module == "brom_drake.all"
+            ):
                 for alias in node.names:
                     if alias.asname == ref.production_class.__name__ or alias.name == ref.production_class.__name__:
                         alias.name = new_production.__name__

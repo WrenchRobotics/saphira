@@ -1,18 +1,70 @@
+"""
+Which brom_drake productions Saphira can run, read from brom_drake's production catalog.
+
+The catalog (brom_drake.productions.catalog) is the only list of productions. This module narrows
+it to the entries Saphira supports and never adds its own, so a production added to the catalog
+under a supported task appears here without a change to Saphira.
+"""
+
 from brom_drake.productions.all import (
     KinematicMotionPlanningProduction,
     OfflineDynamicMotionPlanningProduction,
-    ShelfPlanning1,
-    ChemLab1,
-    ChemLab2,
-    CornellTech1,
+)
+from brom_drake.productions.catalog import (
+    ProductionInfo,
+    ProductionTask,
+    get_production_info,
+    list_productions,
 )
 
 
-RELATED_PRODUCTIONS = {
-    KinematicMotionPlanningProduction: [ChemLab1, ShelfPlanning1],
-    OfflineDynamicMotionPlanningProduction: [ChemLab2, CornellTech1],
+# The motion-planning tasks Saphira supports, keyed by the parent class that
+# detect_production_map.py checks a detected production against with issubclass.
+SUPPORTED_MOTION_PLANNING_TASKS: dict[type, ProductionTask] = {
+    KinematicMotionPlanningProduction: ProductionTask.kKinematicMotionPlanning,
+    OfflineDynamicMotionPlanningProduction: ProductionTask.kDynamicMotionPlanning,
 }
 
-ALL_SUPPORTED_PRODUCTIONS = set()
+# Productions Saphira runs on their own, with no related productions to swap in: their fanout is
+# conditions cases only. Named one by one, because the catalog does not mark them stable yet
+# (GraspSelection1 is experimental), so a status filter would drop them.
+STANDALONE_PRODUCTION_NAMES: tuple[str, ...] = ("GraspSelection1",)
+
+
+def _related_productions() -> dict[type, list[type]]:
+    related: dict[type, list[type]] = {}
+    for parent_class, task in SUPPORTED_MOTION_PLANNING_TASKS.items():
+        related[parent_class] = [
+            info.production_class
+            for info in list_productions(task=task, status="stable")
+            if issubclass(info.production_class, parent_class)
+        ]
+    return related
+
+
+# The productions fanout swaps in for one another, keyed by their shared parent class.
+RELATED_PRODUCTIONS: dict[type, list[type]] = _related_productions()
+
+STANDALONE_PRODUCTIONS: list[type] = [
+    get_production_info(name).production_class for name in STANDALONE_PRODUCTION_NAMES
+]
+
+ALL_SUPPORTED_PRODUCTIONS: set[type] = set(STANDALONE_PRODUCTIONS)
 for prods in RELATED_PRODUCTIONS.values():
     ALL_SUPPORTED_PRODUCTIONS.update(prods)
+
+
+def supported_production_infos() -> list[ProductionInfo]:
+    """The catalog entries Saphira supports, in the catalog's order."""
+    return [info for info in list_productions() if info.production_class in ALL_SUPPORTED_PRODUCTIONS]
+
+
+def related_production_names(production_class: type) -> list[str]:
+    """
+    The other productions fanout runs a supported production's script in: the rest of its parent
+    class's list, or none for a standalone production.
+    """
+    for parent_class, productions in RELATED_PRODUCTIONS.items():
+        if issubclass(production_class, parent_class):
+            return [prod.__name__ for prod in productions if prod is not production_class]
+    return []

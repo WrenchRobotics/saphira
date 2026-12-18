@@ -191,11 +191,19 @@ runs:
     - name: Install dependencies
       id: install
       shell: bash
+      env:
+        # Only to read Saphira's public release notes, within the token's higher rate limit.
+        GITHUB_TOKEN_FOR_RELEASES: ${{ inputs.github-token }}
       run: |
         set -euo pipefail
+        # The brom_drake the workflow installed itself, if any, before saphirapy replaces it.
+        installed_before="$(python -c 'import importlib.metadata as m; print(m.version("brom_drake"))' 2>/dev/null || true)"
         # Install from this action's own checkout so the action works from any repository.
-        # saphirapy's own requirements choose the supported brom_drake version.
+        # saphirapy pins the one brom_drake version this release supports.
         pip install "$GITHUB_ACTION_PATH/../../../src/python/saphirapy"
+        # Says so when that replaced the workflow's own brom_drake, and names the release that
+        # pins it. Writes brom-drake-version and brom-drake-notice to this step's outputs.
+        GITHUB_TOKEN="$GITHUB_TOKEN_FOR_RELEASES" saphira-check-brom-drake --installed-before "$installed_before"
         # github-script steps see another action's path, so they get this one's from here.
         echo "action-path=$GITHUB_ACTION_PATH" >> "$GITHUB_OUTPUT"
         echo "drake-version=$(python -c 'import importlib.metadata as m; print(m.version("drake"))')" >> "$GITHUB_OUTPUT"
@@ -250,6 +258,7 @@ runs:
       env:
         RESULTS_DIRECTORIES: ${{ steps.names.outputs.results-directory }}
         EXHAUSTED_KINDS_JSON: ${{ steps.run-facade.outputs.exhausted-kinds-json }}
+        BROM_DRAKE_NOTICE: ${{ steps.install.outputs.brom-drake-notice }}
       run: |
         set -euo pipefail
         summary="$(python "$GITHUB_ACTION_PATH/collate_results.py")"
@@ -281,6 +290,7 @@ runs:
         FANOUT_REQUEST_ID: ${{ steps.run-facade.outputs.fanout-request-id }}
         ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
         ARTIFACT_NAME: ${{ steps.names.outputs.artifact-name }}
+        BROM_DRAKE_VERSION: ${{ steps.install.outputs.brom-drake-version }}
       run: |
         set -euo pipefail
         saphira-submit \
@@ -295,7 +305,8 @@ runs:
           --remote-status "$REMOTE_STATUS" \
           --fanout-request-id "$FANOUT_REQUEST_ID" \
           --artifact-id "$ARTIFACT_ID" \
-          --artifact-name "$ARTIFACT_NAME"
+          --artifact-name "$ARTIFACT_NAME" \
+          --brom-drake-version "$BROM_DRAKE_VERSION"
 
     - name: Upsert facade PR comment
       if: ${{ always() && github.event_name == 'pull_request' && steps.submit.outputs.workflow-comment == 'true' }}

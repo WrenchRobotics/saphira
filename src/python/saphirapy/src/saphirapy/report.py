@@ -163,6 +163,7 @@ def build_report(
     fanout_request_id: str | None = None,
     artifact_id: str | None = None,
     artifact_name: str | None = None,
+    brom_drake_version: str | None = None,
 ) -> dict[str, Any]:
     """Build the report body from the result files. Identifies the run only through OIDC."""
     records = collect_result_records(results_directories)
@@ -179,6 +180,8 @@ def build_report(
             "request_id": _known(fanout_request_id),
         },
         "saphira_version": _saphira_version(),
+        # The brom_drake the run used. API versions that predate it ignore the field.
+        "brom_drake_version": _known(brom_drake_version),
         "results": [_report_row(record) for record in records[:MAX_REPORT_RESULTS]],
         # Ignored by API versions that predate custom metrics, which compare with their own table.
         "metric_definitions": _metric_definitions(records[:MAX_REPORT_RESULTS]),
@@ -370,6 +373,7 @@ def main() -> int:
     parser.add_argument("--fanout-request-id")
     parser.add_argument("--artifact-id")
     parser.add_argument("--artifact-name")
+    parser.add_argument("--brom-drake-version")
     parser.add_argument("--timeout-seconds", type=float, default=30.0)
     parser.add_argument("--github-output")
     args = parser.parse_args()
@@ -385,6 +389,7 @@ def main() -> int:
         fanout_request_id=args.fanout_request_id,
         artifact_id=args.artifact_id,
         artifact_name=args.artifact_name,
+        brom_drake_version=args.brom_drake_version,
     )
     outcome = run_report(
         args.report_mode, body, api_url=args.api_url, timeout_seconds=args.timeout_seconds

@@ -519,15 +519,21 @@ def _append_metric_warnings(lines: list[str], rows: list[ResultRecord]) -> None:
         lines.append(f"- {hidden} more warning(s) are in the cases' result JSON files")
 
 
-def build_summary(results_directories: str, exhausted_kinds_json: str = "") -> str:
+def build_summary(
+    results_directories: str, exhausted_kinds_json: str = "", brom_drake_notice: str = ""
+) -> str:
     """The combined results as Markdown, for the job summary and the workflow's PR comment.
 
     ``exhausted_kinds_json`` is the facade's ``exhausted-kinds-json`` output: kinds left out by
     the account's monthly plan limit, listed first so a run with fewer cases says why.
+    ``brom_drake_notice`` says that Saphira replaced the workflow's own brom_drake, if it did.
     """
     rows = collect_result_records(results_directories)
 
     lines = ["### Combined Saphira Metrics"]
+    notice = " ".join(brom_drake_notice.split())
+    if notice:
+        lines.extend(["", "#### brom_drake version", "", f"- {notice}", ""])
     exhausted = exhausted_kinds_from_json(exhausted_kinds_json)
     if exhausted:
         lines.extend(["", "#### Plan limits", ""])
