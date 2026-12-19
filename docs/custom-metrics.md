@@ -52,7 +52,7 @@ Two requirements in `main()`:
 
 ### Every case runs the same function
 
-Saphira runs your script more than once. It runs your production as written (the baseline), and depending on `kinds` it also runs it in related scenes, with alternative actors, and under other initial conditions. It rewrites a copy of your script for each case and keeps your top-level definitions in every copy, so `saphira_metrics` runs for all of them.
+Saphira runs your script more than once. It runs your production as written (the baseline), and depending on `vary` it also runs it in related scenes, with alternative actors, and from other start states. It rewrites a copy of your script for each case and keeps your top-level definitions in every copy, so `saphira_metrics` runs for all of them.
 
 So the `production` you receive is not always the class you wrote. In a `productions` case it may be a different scene. Write metrics that hold for every production you expect. Where a metric doesn't apply, leave its name out of the dict rather than returning a placeholder:
 

@@ -9,7 +9,7 @@ The `saphira-run` action is the single entry point to Saphira. It detects the pr
 | `path-to-example-run` | required | The production script, or a directory to search. In a directory, the first `.py` file that imports from `brom_drake.productions` is used. |
 | `api-key` | none | Wrench API key, e.g. `${{ secrets.WRENCH_SAPHIRA_API_KEY }}`. Without it, only local cases run and the workflow posts its own PR comment. |
 | `api-url` | `https://api.wrenchrobotics.com` | The Wrench API to use for fanout and reports. See [Environments](#environments). |
-| `kinds` | empty | Case kinds to run besides the baseline. See [Case kinds](#case-kinds). |
+| `vary` | empty | What to vary besides the baseline: `productions`, `casts` and `start-state`. See [What to vary](#what-to-vary). |
 | `fanout-source` | `remote-with-fallback` | Where cases come from. See [Fanout source](#fanout-source). |
 | `report-mode` | `auto` | How results are posted: `auto`, `app`, or `none`. See [Results and reports](results.md#how-results-are-posted). |
 | `name` | empty | Names these results. Needed when a workflow runs `saphira-run` more than once. See [Running more than once](#running-saphira-run-more-than-once). |
@@ -31,29 +31,31 @@ The `saphira-run` action is the single entry point to Saphira. It detects the pr
 | `fanout-source` | The fanout source that was used. |
 | `remote-status` | Whether remote fanout was available. |
 | `remote-case-count` | How many of the cases that ran came from the Wrench API. |
-| `exhausted-kinds` | Comma-separated fanout kinds the Wrench API left out because your plan's monthly limit for them is used up, such as `casts`. Empty when every kind was served. Each one also gets a warning annotation and a "Plan limits" note in the job summary. |
+| `exhausted-kinds` | Comma-separated fanout kinds the Wrench API left out because your plan's monthly limit for them is used up, such as `casts`. Start-state cases are reported here as `conditions`, the name the Wrench API uses for them. Empty when every kind was served. Each one also gets a warning annotation and a "Plan limits" note in the job summary. |
 | `fanout-request-id` | The Wrench API's ID for the fanout request. Empty without remote fanout. |
 | `oidc-status` | `sent`, `unavailable` (no `id-token: write` permission), `failed`, or `not-requested` (no remote request was made). |
 | `results-directory` | Where the result JSON files are, for later steps that read them. |
 | `restaged-directory` | Where the restaged production files are. |
 
-## Case kinds
+## What to vary
 
-Every run includes the baseline: your production as written. `kinds` adds more cases:
+Every run includes the baseline: your production as written. `vary` adds more cases:
 
 - `productions` runs related productions (other scenes) with your current cast.
 - `casts` runs your production with each alternative actor, such as a different motion planner.
-- `conditions` runs your production under other initial conditions, such as a moved shelf or a taller table. Only the Wrench API provides these cases; see [Conditions cases](#conditions-cases).
+- `start-state` runs your production from other initial states of the robot and scene, such as a different starting configuration, a moved shelf or a taller table. Only the Wrench API provides these cases; see [Start-state cases](#start-state-cases).
 
 ```yaml
-          kinds: productions,casts
+          vary: productions,casts
 ```
 
-`kinds` applies to local cases and to the cases requested from the Wrench API. When it is empty, local cases include `productions`, and the API returns every kind your key allows. Requesting a kind your key does not allow fails the run, and the error names the missing scope.
+`vary` applies to local cases and to the cases requested from the Wrench API. When it is empty, local cases include `productions`, and the API returns every kind your key allows. Requesting a kind your key does not allow fails the run, and the error names the missing scope.
 
-## Conditions cases
+`vary` was called `kinds`, and `start-state` was called `conditions`. Both old names still work but are deprecated: a run that uses them gets a warning annotation, and they will be removed in a future release. Set `vary` or `kinds`, not both.
 
-A conditions case runs the same production and cast with different values for some of the production's initial conditions. The production declares which conditions may change in its brom_drake `Scenario` (brom_drake 1.1.0 and later), with each parameter's type, units and allowed range. Brom's own productions (ChemLab1, ChemLab2, ChemLab3, ShelfPlanning1, CornellTech1 and GraspSelection1) already declare one; the brom_drake documentation's Scenarios page shows how to declare one for a new production. Each parameter must be a keyword argument of the production's constructor.
+## Start-state cases
+
+A start-state case runs the same production and cast with different values for some of the production's initial conditions. The production declares which conditions may change in its brom_drake `Scenario` (brom_drake 1.1.0 and later), with each parameter's type, units and allowed range. Brom's own productions (ChemLab1, ChemLab2, ChemLab3, ShelfPlanning1, CornellTech1 and GraspSelection1) already declare one; the brom_drake documentation's Scenarios page shows how to declare one for a new production. Each parameter must be a keyword argument of the production's constructor.
 
 A case carries its values in `scenario-json`, a JSON object from parameter name to value:
 

@@ -12,7 +12,7 @@ You need:
 - A Python script in that repository that builds and simulates a brom_drake production. Saphira currently supports `ChemLab1` and `ShelfPlanning1` (kinematic motion planning), `ChemLab2` and `CornellTech1` (offline dynamic motion planning), `GraspSelection1` (grasping), and `WarehouseLogistics1` (pick and place). [`src/examples/motion_planning1/chem.py`](src/examples/motion_planning1/chem.py) is a working example, and brom_drake ships a starter script for each of these productions. `python -m saphirapy.catalog` lists them, with each starter's text.
 - A script that works on Python 3.14 with brom_drake 1.2.7. Saphira installs both for you when it runs: each Saphira release runs one exact brom_drake version, so install the same one locally (`pip install brom_drake==1.2.7`). If your workflow installs a different version, the run warns you and names the Saphira release that pins yours.
 
-Saphira is in alpha and free to start. Every account begins on the free plan, which allows 50 fanout calls a month for each kind of corner case (productions, casts and conditions). When a kind's limit is used up, your runs still pass or fail on their own results, and Saphira says which kind was left out and when the limit resets.
+Saphira is in alpha and free to start. Every account begins on the free plan, which allows 50 fanout calls a month for each kind of corner case (productions, casts and start-state). When a kind's limit is used up, your runs still pass or fail on their own results, and Saphira says which kind was left out and when the limit resets.
 
 ## Set up Saphira
 
