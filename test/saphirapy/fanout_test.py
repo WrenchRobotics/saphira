@@ -628,8 +628,19 @@ class FacadeContextTest(unittest.TestCase):
         self.assertIsNone(parse_kinds(" , "))
         self.assertEqual(parse_kinds("productions, casts,productions"), ["productions", "casts"])
 
-    def test_unknown_kinds_are_refused_with_the_choices(self):
-        with self.assertRaisesRegex(ValueError, "Unknown kinds: actors.*productions, casts"):
+    def test_start_state_maps_to_the_conditions_kind(self):
+        self.assertEqual(
+            parse_kinds("productions, casts,start-state"), ["productions", "casts", "conditions"]
+        )
+
+    def test_deprecated_conditions_still_means_start_state(self):
+        self.assertEqual(parse_kinds("conditions"), ["conditions"])
+        self.assertEqual(parse_kinds("start-state,conditions,casts"), ["conditions", "casts"])
+
+    def test_unknown_values_are_refused_with_the_vary_choices(self):
+        with self.assertRaisesRegex(
+            ValueError, "Unknown vary values: actors.*productions, casts, start-state"
+        ):
             parse_kinds("productions,actors")
 
     def test_plan_limits_are_annotated_once_per_kind(self):

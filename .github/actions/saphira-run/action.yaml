@@ -28,12 +28,17 @@ inputs:
       fails instead of falling back, and none only writes the job summary.
     required: false
     default: auto
+  vary:
+    description: >-
+      Comma-separated things to vary besides the baseline: productions (related productions),
+      casts (alternative actors) and start-state (the robot and scene's initial state, which
+      only the Wrench API provides). Empty runs productions locally and requests every kind the
+      key permits from the Wrench API.
+    required: false
+    default: ''
   kinds:
     description: >-
-      Comma-separated case kinds to run besides the baseline: productions (related productions),
-      casts (alternative actors) and conditions (other initial conditions, which only the Wrench
-      API provides). Empty runs productions locally and requests every kind the key permits from
-      the Wrench API.
+      Deprecated: use vary. Accepted for existing workflows, with conditions meaning start-state.
     required: false
     default: ''
   max-concurrency:
@@ -109,6 +114,7 @@ runs:
       env:
         FANOUT_SOURCE: ${{ inputs.fanout-source }}
         REPORT_MODE: ${{ inputs.report-mode }}
+        VARY: ${{ inputs.vary }}
         KINDS: ${{ inputs.kinds }}
         PYTHON_VERSION: ${{ inputs.python-version }}
         RUN_TIMEOUT_SECONDS: ${{ inputs.run-timeout-seconds }}
@@ -126,12 +132,18 @@ runs:
           auto|app|none) ;;
           *) refuse "report-mode must be auto, app, or none, not '$REPORT_MODE'." ;;
         esac
-        IFS=',' read -ra kinds <<< "$KINDS"
-        for kind in "${kinds[@]}"; do
-          kind="${kind//[[:space:]]/}"
-          case "$kind" in
-            ''|productions|casts|conditions) ;;
-            *) refuse "kinds can contain productions, casts and conditions, not '$kind'." ;;
+        if [ -n "$VARY" ] && [ -n "$KINDS" ]; then
+          refuse "Set vary or the deprecated kinds, not both."
+        elif [ -n "$KINDS" ]; then
+          echo "::warning title=Saphira input::kinds is deprecated and will be removed in a future release. Use vary instead."
+        fi
+        IFS=',' read -ra values <<< "${VARY:-$KINDS}"
+        for value in "${values[@]}"; do
+          value="${value//[[:space:]]/}"
+          case "$value" in
+            ''|productions|casts|start-state) ;;
+            conditions) echo "::warning title=Saphira input::conditions is deprecated and will be removed in a future release. Use start-state instead." ;;
+            *) refuse "vary can contain productions, casts and start-state, not '$value'." ;;
           esac
         done
         # brom_drake 1.x needs at least 3.14, and Drake publishes wheels up to 3.14.
@@ -223,7 +235,7 @@ runs:
       continue-on-error: true
       env:
         WRENCH_API_KEY: ${{ inputs.api-key }}
-        KINDS: ${{ inputs.kinds }}
+        VARY: ${{ inputs.vary || inputs.kinds }}
       run: |
         set -euo pipefail
         args=(
@@ -235,7 +247,7 @@ runs:
           --restaged-output-directory "${{ steps.names.outputs.restaged-directory }}"
         )
         # The key reaches the facade through WRENCH_API_KEY only, never the command line.
-        if [ -n "$KINDS" ]; then args+=(--kinds "$KINDS"); fi
+        if [ -n "$VARY" ]; then args+=(--vary "$VARY"); fi
         if [ -n "${{ inputs.max-concurrency }}" ]; then args+=(--max-concurrency "${{ inputs.max-concurrency }}"); fi
         saphira-run-facade "${args[@]}"
 

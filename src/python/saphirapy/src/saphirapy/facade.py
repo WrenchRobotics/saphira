@@ -34,6 +34,11 @@ from saphirapy.scenarios import validate_scenario, with_scenario_metadata
 # actors for each cast call, and conditions the production under other initial conditions
 # (scenario values). Conditions cases come only from the Wrench API; Saphira makes none locally.
 KINDS = ("productions", "casts", "conditions")
+# What users write in the action's `vary` input, mapped to the kind names above, which are also
+# what the Wrench API expects. `conditions` is still accepted as a deprecated name for
+# `start-state`.
+VARY_VALUES = {"productions": "productions", "casts": "casts", "start-state": "conditions"}
+DEPRECATED_VARY_VALUES = {"conditions": "start-state"}
 # The kinds of local cases when none are chosen. Remote fanout then gets every kind the key permits.
 DEFAULT_LOCAL_KINDS = ("productions",)
 # Debugging knobs. They set the defaults of --fanout-timeout-seconds and --progress, so they reach
@@ -344,12 +349,21 @@ def run_fanout(
 
 
 def parse_kinds(raw: str | None) -> list[str] | None:
-    """Parse a comma-separated kind list; empty means the defaults (None)."""
-    kinds = list(dict.fromkeys(kind.strip() for kind in (raw or "").split(",") if kind.strip()))
-    unknown = [kind for kind in kinds if kind not in KINDS]
+    """Parse a comma-separated `vary` list into kinds; empty means the defaults (None).
+
+    Accepts the `vary` names (productions, casts, start-state) and, for older workflows, the
+    deprecated `conditions`, which means the same as start-state.
+    """
+    values = [value.strip() for value in (raw or "").split(",") if value.strip()]
+    unknown = [
+        value for value in values if value not in VARY_VALUES and value not in DEPRECATED_VARY_VALUES
+    ]
     if unknown:
-        raise ValueError(f"Unknown kinds: {', '.join(unknown)}. Choose from {', '.join(KINDS)}.")
-    return kinds or None
+        raise ValueError(
+            f"Unknown vary values: {', '.join(unknown)}. Choose from {', '.join(VARY_VALUES)}."
+        )
+    kinds = [VARY_VALUES.get(value, value) for value in values]
+    return list(dict.fromkeys(kinds)) or None
 
 
 def build_fanout_context(
@@ -419,11 +433,13 @@ def main() -> int:
         help="The Wrench API. The fanout endpoint and the OIDC audience are derived from it.",
     )
     parser.add_argument(
+        "--vary",
         "--kinds",
+        dest="kinds",
         default="",
-        help=f"Comma-separated case kinds to run besides the baseline: {', '.join(KINDS)}. Empty "
-        f"runs {', '.join(DEFAULT_LOCAL_KINDS)} locally and requests every kind the key permits "
-        "from the Wrench API.",
+        help=f"Comma-separated things to vary besides the baseline: {', '.join(VARY_VALUES)}. "
+        f"Empty runs {', '.join(DEFAULT_LOCAL_KINDS)} locally and requests every kind the key "
+        "permits from the Wrench API. --kinds and the value conditions are deprecated names.",
     )
     # argparse converts string defaults with type, so a bad value is refused like a bad flag.
     parser.add_argument(
