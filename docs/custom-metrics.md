@@ -1,6 +1,6 @@
 # Custom metrics
 
-Saphira reports a few metrics on its own, such as how far a motion plan ends from its goal, whether a GraspSelection1 grasp held or whether a WarehouseLogistics1 object was placed. Your own measures of success, like whether a grasp held, peak joint torque, or time to first contact, can be reported alongside them. Add a `saphira_metrics` function to the production script that `saphira-run` already points at. Saphira calls it on every case and compares the results with your default branch, just like its built-in metrics.
+Saphira reports a few metrics on its own, such as how far a motion plan ends from its goal, whether a grasp held, how far a carried object slipped, or whether a WarehouseLogistics1 object was placed. Your own measures of success, like whether a grasp held, peak joint torque, or time to first contact, can be reported alongside them. Add a `saphira_metrics` function to the production script that `saphira-run` already points at. Saphira calls it on every case and compares the results with your default branch, just like its built-in metrics.
 
 You don't install or import anything new. Your script still runs on its own with `python your_production.py`.
 
@@ -120,7 +120,7 @@ For kinematic motion planning productions (`ChemLab1` and `ShelfPlanning1`), Sap
 | Metric | Unit |
 |---|---|
 | `Final Configuration Error` | |
-| `Joint Space Length of Plan` | |
+| `Joint Space Length of Plan` | rad |
 | `Cartesian Space Length of Plan` | m |
 
 For `GraspSelection1` (brom_drake 1.2.1 and later), Saphira reports whether the grasp held, judged from the object's state at the end of the run:
@@ -139,7 +139,29 @@ For `WarehouseLogistics1` (brom_drake 1.2.6 and later), Saphira reports whether 
 |---|---|---|---|
 | `Placement Success` | higher | 0 or 1 | 1 when the pick-and-place script reached `kDone` and the object is at rest inside the placement region |
 
-A script that fails (a step timed out, or the object left the gripper during the carry) scores 0 but still exits normally, so this metric is what shows the failure. Saphira uses your script's own `evaluate_placement()` result if it called it, and calls it otherwise. Your script must let the pick-and-place script end: call `production.add_termination_monitor(simulator)`, then advance the `Simulator` to `production.time_limit`. A run that stops earlier gets a warning instead.
+A script that fails (a step timed out, or the object left the gripper during the carry) scores 0 but still exits normally, so this metric is what shows the failure, and a warning names the step it failed in. Saphira uses your script's own `evaluate_placement()` result if it called it, and calls it otherwise. Your script must let the pick-and-place script end: call `production.add_termination_monitor(simulator)`, then advance the `Simulator` to `production.time_limit`. A run that stops earlier gets a warning instead.
+
+A pick and place also reports `Grasp Success`, the same metric GraspSelection1 reports, here judged over the carry, and how far the object slipped in the gripper. The slip comes from the poses the production's watcher records (Saphira always builds with the watcher on), measured the way brom_drake's own pick-and-place checks measure it: against where the grasp put the object in the gripper's frame. brom_drake checks that the object is still held only when the lift ends, and counts it as dropped only past 5 cm or 15°, so a passing run can still slip most of the way out:
+
+| Metric | Better | Unit | Definition |
+|---|---|---|---|
+| `Grasp Success` | higher | 0 or 1 | 1 when the script reached `kReleasing`, so the object stayed in the gripper from the lift to the place; 0 when it failed in `kGraspClosing`, `kPostGrasp`, `kPrePlace` or `kPlace`. Not reported when it failed earlier, before the grasp |
+| `Max Slip During Carry` | lower | m | The largest distance of the object from where the grasp put it, during `kPostGrasp`, `kPrePlace` and `kPlace` |
+| `Max Turn During Carry` | lower | rad | The largest angle the object turned from where the grasp put it, over the same steps |
+
+It also reports metrics of the motions it planned before the simulation (`production.motion_plan`). They come from the plan, so a run that stops early still reports them:
+
+| Metric | Better | Unit | Definition |
+|---|---|---|---|
+| `Planning Time` | lower | s | How long planning took |
+| `Joint Space Length of Plan` | lower | rad | The length of all the arm's planned paths, measured as for the kinematic productions above |
+| `Joint Space Length of Approach` | lower | rad | The planned path to the pre-grasp pose (`kPreGrasp`) |
+| `Joint Space Length of Carry` | lower | rad | The planned path that carries the object to the pre-place pose (`kPrePlace`) |
+| `Cartesian Space Length of Plan` | lower | m | How far the gripper's base travels along all the planned paths |
+| `Minimum Path Clearance` | higher | m | The smallest distance from the scene along the approach and the carry. brom_drake caps it at 0.05 |
+| `Carry Tilt` | lower | rad | The largest angle the held object tilts during the carry |
+
+The same metric name means the same thing for every production that reports it, so a report can compare it across productions.
 
 Your script can change how these behave:
 
@@ -184,3 +206,7 @@ Saphira calls `main()` itself and ignores the `if __name__ == "__main__":` block
 | `measuring Grasp Success failed …` | Read the traceback in the case's `stderr.log`. The case still reports its other metrics. |
 | `the simulation stopped at … with the pick-and-place script in …` | Call `production.add_termination_monitor(simulator)` and advance the `Simulator` to `production.time_limit` in your WarehouseLogistics1 script, so Saphira judges the placement after the script ends. |
 | `measuring Placement Success failed …` | Read the traceback in the case's `stderr.log`. The case still reports its other metrics. |
+| `the pick-and-place script failed in …` | The step named is where your WarehouseLogistics1 run failed. In `kPostGrasp`, `kPrePlace` or `kPlace` the object left the gripper or the move timed out, and `Grasp Success` is 0. Earlier, a move timed out before the grasp. |
+| `… so Grasp Success was not measured` | Your WarehouseLogistics1 run failed or stopped before the object was grasped or placed. Fix the earlier failure first. |
+| `… so Max Slip During Carry was not measured` | The object was never lifted, or the production has no watcher. Saphira builds with the watcher on, so it's missing only if your script replaces it. |
+| `measuring the planned motions failed …` | Read the traceback in the case's `stderr.log`. The case still reports its other metrics. |

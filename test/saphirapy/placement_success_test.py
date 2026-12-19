@@ -17,6 +17,7 @@ from brom_drake.productions.scenario_presets import DRAKE_YCB_OBJECT_URLS
 from brom_drake.productions.types.pick_and_place.script import PickAndPlaceScriptState
 
 from saphirapy import restage_and_run_production as restage_module
+from saphirapy.productions.evaluators import registry
 from saphirapy.productions.evaluators.placement_success import PlacementSuccessEvaluator
 
 
@@ -31,7 +32,9 @@ def drake_models_available() -> bool:
         return False
 
 
-def fake_production(placement_success=True, finished=True, built=True, time=42.0):
+def fake_production(
+    placement_success=True, finished=True, built=True, time=42.0, failed_state=None
+):
     """A stand-in WarehouseLogistics1 whose run ended in the given state."""
     production = mock.Mock(spec=brom_all.WarehouseLogistics1)
     if built:
@@ -44,11 +47,16 @@ def fake_production(placement_success=True, finished=True, built=True, time=42.0
         PickAndPlaceScriptState.kDone if finished else PickAndPlaceScriptState.kPlace
     )
     production.placement_success = placement_success
+    production.failed_state = failed_state
     return production
 
 
 def collect(production):
-    return restage_module.collect_case_metrics(None, production, exit_code=0)
+    """The case's metrics with only Placement Success placed on WarehouseLogistics1, so the other
+    pick-and-place evaluators (tested in pick_and_place_metrics_test.py) leave the stand-in alone."""
+    only_placement = ((PlacementSuccessEvaluator, (brom_all.WarehouseLogistics1,)),)
+    with mock.patch.object(registry, "EVALUATORS", only_placement):
+        return restage_module.collect_case_metrics(None, production, exit_code=0)
 
 
 class PlacementSuccessTest(unittest.TestCase):
@@ -64,6 +72,16 @@ class PlacementSuccessTest(unittest.TestCase):
 
         self.assertEqual(values, {"Placement Success": 0.0})
         self.assertEqual(warnings, [])
+
+    def test_a_failed_script_names_the_state_it_failed_in(self):
+        production = fake_production(
+            placement_success=False, failed_state=PickAndPlaceScriptState.kPrePlace
+        )
+
+        values, _, warnings = collect(production)
+
+        self.assertEqual(values, {"Placement Success": 0.0})
+        self.assertEqual(warnings, ["the pick-and-place script failed in kPrePlace"])
 
     def test_it_evaluates_the_placement_when_the_script_did_not(self):
         production = fake_production(placement_success=None)
@@ -121,6 +139,20 @@ class PlacementSuccessTest(unittest.TestCase):
         )
 
 
+PICK_AND_PLACE_METRICS = {
+    "Placement Success",
+    "Grasp Success",
+    "Max Slip During Carry",
+    "Max Turn During Carry",
+    "Planning Time",
+    "Joint Space Length of Plan",
+    "Joint Space Length of Approach",
+    "Joint Space Length of Carry",
+    "Cartesian Space Length of Plan",
+    "Minimum Path Clearance",
+    "Carry Tilt",
+}
+
 # Stopping the simulator at 1 s leaves the script mid-run (planning happens before the simulation, so
 # this stays fast). A changed grasp is no good for a miss here: WarehouseLogistics1 plans every move
 # before it simulates, and a grasp the planner finds hard can keep it searching for many minutes.
@@ -147,7 +179,20 @@ class PlacementSuccessEndToEndTest(unittest.TestCase):
             result = self.run_starter(Path(directory), self.starter_text)
 
         self.assertEqual(result["exit_code"], 0)
-        self.assertEqual(result["metrics"], {"Placement Success": 1.0})
+        metrics = result["metrics"]
+        self.assertEqual(metrics["Placement Success"], 1.0)
+        self.assertNotIn("metric_warnings", result)
+        # Every evaluator placed on WarehouseLogistics1 reports (pick_and_place_metrics_test.py).
+        self.assertEqual(set(metrics), PICK_AND_PLACE_METRICS)
+        self.assertEqual(metrics["Grasp Success"], 1.0)
+        # Held, so under brom_drake's 5 cm drop distance and 15 degree drop angle.
+        self.assertLess(metrics["Max Slip During Carry"], 0.05)
+        self.assertLess(metrics["Max Turn During Carry"], 0.26)
+        self.assertGreater(metrics["Cartesian Space Length of Plan"], 0.5)
+        self.assertGreaterEqual(
+            metrics["Joint Space Length of Plan"],
+            metrics["Joint Space Length of Approach"] + metrics["Joint Space Length of Carry"],
+        )
         json.dumps(result)  # the result file must stay plain JSON
 
     def test_a_run_stopped_early_gets_a_warning_instead(self):
@@ -158,7 +203,12 @@ class PlacementSuccessEndToEndTest(unittest.TestCase):
             result = self.run_starter(Path(directory), stopped)
 
         self.assertEqual(result["exit_code"], 0)
-        self.assertNotIn("Placement Success", result.get("metrics", {}))
+        metrics = result.get("metrics", {})
+        self.assertNotIn("Placement Success", metrics)
+        self.assertNotIn("Grasp Success", metrics)
+        # The planned-motion metrics come from the plan, made before the simulation started.
+        self.assertIn("Planning Time", metrics)
+        self.assertIn("Minimum Path Clearance", metrics)
         self.assertTrue(
             any("Placement Success was not measured" in w for w in result.get("metric_warnings", [])),
             result.get("metric_warnings"),

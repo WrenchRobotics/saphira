@@ -80,7 +80,10 @@ class GraspSuccessTest(unittest.TestCase):
         self.assertAlmostEqual(values["Final Object Speed"], 0.001)
         self.assertAlmostEqual(values["Final Object Distance From Gripper"], 0.03)
         self.assertEqual(list(values), GRASP_METRICS)
-        self.assertEqual(definitions, GraspSuccessEvaluator.METRIC_DEFINITIONS)
+        self.assertEqual(
+            definitions,
+            {name: GraspSuccessEvaluator.METRIC_DEFINITIONS[name] for name in GRASP_METRICS},
+        )
         self.assertEqual(warnings, [])
 
     def test_a_falling_object_is_a_miss(self):
@@ -189,7 +192,7 @@ class GraspSuccessEndToEndTest(unittest.TestCase):
         self.assertLess(metrics["Final Object Speed"], MAX_HELD_SPEED)
         self.assertEqual(
             {name: result["metric_definitions"][name] for name in GRASP_METRICS},
-            GraspSuccessEvaluator.METRIC_DEFINITIONS,
+            {name: GraspSuccessEvaluator.METRIC_DEFINITIONS[name] for name in GRASP_METRICS},
         )
         self.assertNotIn("metric_warnings", result)
 
