@@ -8,6 +8,7 @@ from brom_drake.productions.all import (
     KinematicMotionPlanningProduction,
     OfflineDynamicMotionPlanningProduction,
     ShelfPlanning1,
+    WarehouseLogistics1,
 )
 
 from saphirapy.productions.relationships import (
@@ -29,15 +30,24 @@ class TestRelatedProductions(unittest.TestCase):
             },
         )
 
-    def test_grasp_selection1_is_supported_with_no_related_productions(self):
-        self.assertEqual(STANDALONE_PRODUCTIONS, [GraspSelection1])
-        self.assertIn(GraspSelection1, ALL_SUPPORTED_PRODUCTIONS)
-        self.assertEqual(related_production_names(GraspSelection1), [])
+    def test_the_standalone_productions_have_no_related_productions(self):
+        self.assertEqual(STANDALONE_PRODUCTIONS, [GraspSelection1, WarehouseLogistics1])
+        for production in STANDALONE_PRODUCTIONS:
+            with self.subTest(production=production.__name__):
+                self.assertIn(production, ALL_SUPPORTED_PRODUCTIONS)
+                self.assertEqual(related_production_names(production), [])
 
-    def test_the_supported_set_is_the_five_productions(self):
+    def test_the_supported_set_is_the_six_productions(self):
         self.assertEqual(
             {prod.__name__ for prod in ALL_SUPPORTED_PRODUCTIONS},
-            {"ChemLab1", "ShelfPlanning1", "ChemLab2", "CornellTech1", "GraspSelection1"},
+            {
+                "ChemLab1",
+                "ShelfPlanning1",
+                "ChemLab2",
+                "CornellTech1",
+                "GraspSelection1",
+                "WarehouseLogistics1",
+            },
         )
 
     def test_related_names_leave_out_the_production_itself(self):

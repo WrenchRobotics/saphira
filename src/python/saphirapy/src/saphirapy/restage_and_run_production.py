@@ -18,6 +18,7 @@ from saphirapy.custom_metrics import (
     merge_metrics,
 )
 from saphirapy.productions.evaluators.grasp_success import GraspSuccessEvaluator
+from saphirapy.productions.evaluators.placement_success import PlacementSuccessEvaluator
 from saphirapy.productions.evaluators.offline_kinematic_motion_planning import (
     OfflineKinematicMotionPlanningEvaluator,
 )
@@ -147,12 +148,14 @@ def _flush_watcher(production) -> None:
 BUILTIN_METRIC_DEFINITIONS = {
     **OfflineKinematicMotionPlanningEvaluator.METRIC_DEFINITIONS,
     **GraspSuccessEvaluator.METRIC_DEFINITIONS,
+    **PlacementSuccessEvaluator.METRIC_DEFINITIONS,
 }
 
 
-def _collect_grasp_metrics(production, warnings: list[str]) -> dict[str, float]:
-    """Grasp Success and the final object state it is judged from, or a warning instead."""
-    evaluator = GraspSuccessEvaluator(production)
+def _collect_outcome_metrics(
+    evaluator, measure: str, kind: str, warnings: list[str]
+) -> dict[str, float]:
+    """An outcome evaluator's metrics (Grasp Success, Placement Success), or a warning instead."""
     try:
         reason = evaluator.unfinished_reason()
         if reason is not None:
@@ -160,13 +163,27 @@ def _collect_grasp_metrics(production, warnings: list[str]) -> dict[str, float]:
             return {}
         return evaluator.outcome().as_metrics()
     except Exception as error:
-        # A failed measurement costs the case its grasp metrics, not its result.
+        # A failed measurement costs the case its metrics, not its result.
         traceback.print_exc()
         warnings.append(
-            f"measuring Grasp Success failed ({type(error).__name__}: {error}), so the case "
-            "reports no grasp metrics"
+            f"measuring {measure} failed ({type(error).__name__}: {error}), so the case "
+            f"reports no {kind} metrics"
         )
         return {}
+
+
+def _collect_grasp_metrics(production, warnings: list[str]) -> dict[str, float]:
+    """Grasp Success and the final object state it is judged from, or a warning instead."""
+    return _collect_outcome_metrics(
+        GraspSuccessEvaluator(production), "Grasp Success", "grasp", warnings
+    )
+
+
+def _collect_placement_metrics(production, warnings: list[str]) -> dict[str, float]:
+    """Placement Success, as brom_drake's evaluate_placement() judges it, or a warning instead."""
+    return _collect_outcome_metrics(
+        PlacementSuccessEvaluator(production), "Placement Success", "placement", warnings
+    )
 
 
 def _collect_additional_metrics(production, warnings: list[str] | None = None) -> dict[str, float]:
@@ -175,6 +192,8 @@ def _collect_additional_metrics(production, warnings: list[str] | None = None) -
         warnings = []
     if isinstance(production, brom_all.GraspSelection1):
         return _collect_grasp_metrics(production, warnings)
+    if isinstance(production, brom_all.WarehouseLogistics1):
+        return _collect_placement_metrics(production, warnings)
     if production is None or not isinstance(
         production, brom_all.KinematicMotionPlanningProduction
     ):

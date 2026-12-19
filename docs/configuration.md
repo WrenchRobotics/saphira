@@ -89,6 +89,19 @@ The catalog lists the YCB objects that Drake ships and GraspSelection1's Robotiq
 
 Your own script may use any model file or `package://` URL for `path_to_object`, for example `package://drake_models/ycb/010_potted_meat_can.sdf`. The first run that uses a `drake_models` URL downloads Drake's models archive from github.com, so the runner needs network access. `saphira-run` caches the download (`~/.cache/drake/package_map`) for later runs with the same Drake version. See [src/examples/grasping2](../src/examples/grasping2) for a complete script.
 
+### Pick and place
+
+`WarehouseLogistics1` (brom_drake 1.2.6 and later) moves an object from a tote to a region on a shelf rack: your grasp selection algorithm picks the grasp, and your planner plans each move (to the grasp, the carry, and to the shelf). Its `Scenario` sets the cell, including:
+
+- `arm`: `ur10e`, `kinova_gen3_7dof` or `kinova_gen3_6dof`, all on the same pedestal, so the rest of the cell keeps its coordinates.
+- `path_to_object`: `ycb_004_sugar_box`, `ycb_005_tomato_soup_can`, `ycb_009_gelatin_box` or `ycb_010_potted_meat_can`, and `X_WorldObject`, its pose in the tote.
+- `placement_center`, `placement_size`, `placement_faces` (`all` or `tote_face`) and `placement_yaw_range`: where and how the object may come to rest.
+- `pedestal_position`, `pedestal_yaw`, `start_configuration` or `start_pose`, and `grasp_gripper_command`.
+
+brom_drake checks these values against each other as well as one by one, for example a `start_configuration` against the chosen arm's joints, or the tote and the region against its reach, and Saphira skips a case its production refuses. A case such as `{"arm": "kinova_gen3_7dof"}` runs your algorithms on a Kinova arm instead of your script's. brom_drake has tested the task with a top-down grasp of the sugar box, so a case with another object tests your grasp selection as much as your planner. Every WarehouseLogistics1 case also reports `Placement Success` (see [Saphira's built-in metrics](custom-metrics.md#saphiras-built-in-metrics)).
+
+WarehouseLogistics1 plans every move before the simulation starts. A case your planner finds hard can keep it searching until the job's `run-timeout-seconds`, so give your planner an iteration or time limit. Like GraspSelection1, it uses Drake's YCB models, which the first run downloads from github.com.
+
 ## Fanout source
 
 `fanout-source` decides where cases come from:

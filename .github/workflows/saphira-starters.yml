@@ -157,5 +157,11 @@ jobs:
               sys.exit(f"::error::No result for production-{production}.")
           if own[0].get("status") != "passed":
               sys.exit(f"::error::The {production} starter's own run was {own[0].get('status')!r}, not 'passed'.")
+          # A grasp or pick-and-place script that misses still exits normally: its outcome metric
+          # is what shows the miss, so a starter must also succeed by it.
+          metrics = own[0].get("metrics") or {}
+          for outcome in ("Grasp Success", "Placement Success"):
+              if outcome in metrics and metrics[outcome] != 1.0:
+                  sys.exit(f"::error::The {production} starter ran, but its {outcome} was {metrics[outcome]}, not 1.")
           print(f"The {production} starter passed under Saphira.")
           EOF
