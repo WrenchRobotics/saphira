@@ -4,6 +4,10 @@ name: Saphira Starters
 # new user's first run would: the setup page's picker hands out these scripts, so a starter that
 # stops running under Saphira breaks the first-run promise. The starters come from the brom_drake
 # version saphirapy's pin installs.
+#
+# The catalog job builds the catalog once. Its list of supported productions is the starter jobs'
+# matrix, so a production that leaves the list leaves the matrix too, and the catalog job's
+# comparison with the last release is what reports it as dropped.
 
 on:
   push:
@@ -12,11 +16,13 @@ on:
       - 'src/python/saphirapy/**'
       - '.github/actions/saphira-run/**'
       - '.github/workflows/saphira-starters.yml'
+      - '.github/scripts/download-previous-catalog.sh'
   pull_request:
     paths:
       - 'src/python/saphirapy/**'
       - '.github/actions/saphira-run/**'
       - '.github/workflows/saphira-starters.yml'
+      - '.github/scripts/download-previous-catalog.sh'
   schedule:
     # Weekly, to catch changes outside this repository, such as Drake's downloaded models.
     - cron: '17 6 * * 1'
@@ -29,11 +35,13 @@ env:
   PYTHON_VERSION: '3.14'
 
 jobs:
-  supported-list:
-    name: No production dropped since the last release
+  catalog:
+    name: Catalog, and no production dropped since the last release
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
+    outputs:
+      productions: ${{ steps.build.outputs.productions }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -45,36 +53,57 @@ jobs:
           cache: pip
           cache-dependency-path: src/python/saphirapy/pyproject.toml
 
-      - name: Compare with the last release's catalog
+      # The same check release.yml makes, caught here before a release is tagged. Only "no
+      # release" or "a release before the catalog" skips it; a failed lookup or download fails.
+      - name: Download the last release's catalog
+        id: previous
+        run: .github/scripts/download-previous-catalog.sh previous
+
+      - name: Build the catalog and compare
+        id: build
+        env:
+          PREVIOUS_FOUND: ${{ steps.previous.outputs.found }}
+          PREVIOUS_TAG: ${{ steps.previous.outputs.tag }}
         run: |
           set -euo pipefail
           python -m pip install src/python/saphirapy
-          # The same check release.yml makes, caught here before a release is tagged.
-          previous="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName 2>/dev/null || true)"
-          if [ -z "$previous" ] || ! gh release download "$previous" --repo "$GITHUB_REPOSITORY" --pattern saphira-productions.json --dir previous 2>/dev/null; then
-            echo "::notice::The last release has no saphira-productions.json yet, so there is nothing to compare with."
-            exit 0
+          args=(--output saphira-productions.json)
+          if [ "$PREVIOUS_FOUND" = true ]; then
+            args+=(--require-superset-of previous/saphira-productions.json)
           fi
-          python -m saphirapy.catalog --require-superset-of previous/saphira-productions.json --output saphira-productions.json
-          echo "Every production $previous supports is still supported." >> "$GITHUB_STEP_SUMMARY"
+          python -m saphirapy.catalog "${args[@]}"
+
+          productions="$(python -c 'import json; print(json.dumps([e["name"] for e in json.load(open("saphira-productions.json"))["productions"]]))')"
+          echo "productions=$productions" >> "$GITHUB_OUTPUT"
+          {
+            echo "brom_drake $(python -c 'import json; print(json.load(open("saphira-productions.json"))["brom_drake_version"])'): $productions"
+            if [ "$PREVIOUS_FOUND" = true ]; then
+              echo "Every production $PREVIOUS_TAG supports is still supported."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the catalog
+        uses: actions/upload-artifact@v4
+        with:
+          name: saphira-productions
+          path: saphira-productions.json
 
   starter:
+    needs: catalog
     runs-on: ubuntu-latest
     name: First run of the ${{ matrix.production }} starter
     strategy:
       fail-fast: false
       matrix:
-        production: [ChemLab1, ShelfPlanning1, ChemLab2, CornellTech1, GraspSelection1]
+        production: ${{ fromJSON(needs.catalog.outputs.productions) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - name: Download the catalog
+        uses: actions/download-artifact@v4
         with:
-          python-version: ${{ env.PYTHON_VERSION }}
-          cache: pip
-          cache-dependency-path: src/python/saphirapy/pyproject.toml
+          name: saphira-productions
 
       - name: Write the starter
         id: starter
@@ -82,9 +111,7 @@ jobs:
           PRODUCTION: ${{ matrix.production }}
         run: |
           set -euo pipefail
-          python -m pip install src/python/saphirapy
-          python -m saphirapy.catalog --output saphira-productions.json
-          path="$(python - <<'EOF'
+          path="$(python3 - <<'EOF'
           import json, os, pathlib
           catalog = json.loads(pathlib.Path("saphira-productions.json").read_text())
           entry = next(e for e in catalog["productions"] if e["name"] == os.environ["PRODUCTION"])
@@ -95,7 +122,6 @@ jobs:
           EOF
           )"
           echo "path=$path" >> "$GITHUB_OUTPUT"
-          echo "brom_drake $(python -c 'import json; print(json.load(open("saphira-productions.json"))["brom_drake_version"])')" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Run Saphira on the starter
         id: saphira
