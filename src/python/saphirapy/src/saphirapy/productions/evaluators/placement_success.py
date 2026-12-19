@@ -15,6 +15,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from saphirapy.productions.evaluators.base import OutcomeEvaluator
+
 
 @dataclass(frozen=True)
 class PlacementOutcome:
@@ -24,16 +26,23 @@ class PlacementOutcome:
         return {"Placement Success": 1.0 if self.placed else 0.0}
 
 
-class PlacementSuccessEvaluator:
+class PlacementSuccessEvaluator(OutcomeEvaluator):
     """Placement metrics for a finished WarehouseLogistics1 run, read from its final state."""
 
+    MEASURE = "Placement Success"
+    KIND = "placement"
     METRIC_DEFINITIONS = {
         # 0 or 1: 1 when the script reached kDone with the object at rest in the placement region.
         "Placement Success": {"better": "higher"},
     }
 
-    def __init__(self, production):
-        self.production = production
+    def measure(self) -> tuple[dict[str, float], list[str]]:
+        metrics, warnings = super().measure()
+        failed = getattr(self.production, "failed_state", None)
+        if failed is not None:
+            # Say where a failed run stopped, which Placement Success alone does not.
+            warnings.append(f"the pick-and-place script failed in {failed.name}")
+        return metrics, warnings
 
     def unfinished_reason(self) -> str | None:
         """Why the final state can't be judged, or None when the pick-and-place script ended."""

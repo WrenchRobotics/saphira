@@ -17,11 +17,7 @@ from saphirapy.custom_metrics import (
     defines_custom_metrics,
     merge_metrics,
 )
-from saphirapy.productions.evaluators.grasp_success import GraspSuccessEvaluator
-from saphirapy.productions.evaluators.placement_success import PlacementSuccessEvaluator
-from saphirapy.productions.evaluators.offline_kinematic_motion_planning import (
-    OfflineKinematicMotionPlanningEvaluator,
-)
+from saphirapy.productions.evaluators.registry import evaluators_for, metric_definitions
 from saphirapy.restaging import BromRestagingManager, force_watcher_in_ast
 from saphirapy.scenarios import validate_scenario
 from saphirapy.syntax_tree.cast_member_option import CastMemberOption
@@ -144,63 +140,37 @@ def _flush_watcher(production) -> None:
             watcher._save_raw_data()
 
 
-# How to compare each built-in metric, whichever production family reported it.
-BUILTIN_METRIC_DEFINITIONS = {
-    **OfflineKinematicMotionPlanningEvaluator.METRIC_DEFINITIONS,
-    **GraspSuccessEvaluator.METRIC_DEFINITIONS,
-    **PlacementSuccessEvaluator.METRIC_DEFINITIONS,
-}
-
-
-def _collect_outcome_metrics(
-    evaluator, measure: str, kind: str, warnings: list[str]
-) -> dict[str, float]:
-    """An outcome evaluator's metrics (Grasp Success, Placement Success), or a warning instead."""
-    try:
-        reason = evaluator.unfinished_reason()
-        if reason is not None:
-            warnings.append(reason)
-            return {}
-        return evaluator.outcome().as_metrics()
-    except Exception as error:
-        # A failed measurement costs the case its metrics, not its result.
-        traceback.print_exc()
-        warnings.append(
-            f"measuring {measure} failed ({type(error).__name__}: {error}), so the case "
-            f"reports no {kind} metrics"
-        )
-        return {}
-
-
-def _collect_grasp_metrics(production, warnings: list[str]) -> dict[str, float]:
-    """Grasp Success and the final object state it is judged from, or a warning instead."""
-    return _collect_outcome_metrics(
-        GraspSuccessEvaluator(production), "Grasp Success", "grasp", warnings
-    )
-
-
-def _collect_placement_metrics(production, warnings: list[str]) -> dict[str, float]:
-    """Placement Success, as brom_drake's evaluate_placement() judges it, or a warning instead."""
-    return _collect_outcome_metrics(
-        PlacementSuccessEvaluator(production), "Placement Success", "placement", warnings
-    )
+# How to compare each built-in metric, whichever evaluator reported it.
+BUILTIN_METRIC_DEFINITIONS = metric_definitions()
 
 
 def _collect_additional_metrics(production, warnings: list[str] | None = None) -> dict[str, float]:
-    """Saphira's built-in metrics for the production's family; problems go to ``warnings``."""
+    """The built-in metrics of every evaluator placed on the production (see
+    saphirapy.productions.evaluators.registry); problems go to ``warnings``.
+
+    Each evaluator is measured on its own, so one that fails or can't measure this run costs only
+    its own metrics.
+    """
     if warnings is None:
         warnings = []
-    if isinstance(production, brom_all.GraspSelection1):
-        return _collect_grasp_metrics(production, warnings)
-    if isinstance(production, brom_all.WarehouseLogistics1):
-        return _collect_placement_metrics(production, warnings)
-    if production is None or not isinstance(
-        production, brom_all.KinematicMotionPlanningProduction
-    ):
-        return {}
-
-    metrics = OfflineKinematicMotionPlanningEvaluator(production=production).evaluate()
-    return {metric_name: float(metric_value) for metric_name, metric_value in metrics.items()}
+    metrics: dict[str, float] = {}
+    for evaluator_class in evaluators_for(production):
+        evaluator = evaluator_class(production)
+        try:
+            values, evaluator_warnings = evaluator.measure()
+        except Exception as error:
+            if not evaluator_class.ERRORS_ARE_WARNINGS:
+                raise
+            # A failed measurement costs the case these metrics, not its result.
+            traceback.print_exc()
+            warnings.append(
+                f"measuring {evaluator_class.MEASURE} failed ({type(error).__name__}: {error}), "
+                f"so the case reports no {evaluator_class.KIND} metrics"
+            )
+            continue
+        metrics.update({name: float(value) for name, value in values.items()})
+        warnings.extend(evaluator_warnings)
+    return metrics
 
 
 def collect_case_metrics(

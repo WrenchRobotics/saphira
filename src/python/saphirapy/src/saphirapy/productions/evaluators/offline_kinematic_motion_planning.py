@@ -5,13 +5,18 @@ from pathlib import Path
 import numpy as np
 from typing import Dict, List, Tuple
 
+from saphirapy.productions.evaluators.base import Evaluator
+from saphirapy.productions.evaluators.path_lengths import (
+    cartesian_space_length,
+    joint_space_length,
+)
 from saphirapy.collisions import (
     CollisionSummary,
     collisions_along_configuration_history,
     summarize_collisions,
 )
 
-class OfflineKinematicMotionPlanningEvaluator:
+class OfflineKinematicMotionPlanningEvaluator(Evaluator):
     """
     Description
     -----------
@@ -20,11 +25,16 @@ class OfflineKinematicMotionPlanningEvaluator:
     This evaluator checks if the produced motion plan is valid and if it reaches the goal configuration. (or gets close)
 
     """
+    MEASURE = "the motion plan"
+    KIND = "motion"
+    # A failure here has always failed the case, rather than becoming a warning.
+    ERRORS_ARE_WARNINGS = False
+
     # How to compare each metric that evaluate() returns, in the same form as a production
     # script's SAPHIRA_METRICS. A script's own definition for one of these names replaces it.
     METRIC_DEFINITIONS = {
         "Final Configuration Error": {"better": "lower"},
-        "Joint Space Length of Plan": {"better": "lower"},
+        "Joint Space Length of Plan": {"better": "lower", "unit": "rad"},
         "Cartesian Space Length of Plan": {"better": "lower", "unit": "m"},
         # 0 or 1; a plan that never collides is better.
         "Collision Occurred": {"better": "lower"},
@@ -89,6 +99,10 @@ class OfflineKinematicMotionPlanningEvaluator:
         # For simplicity, we will assume that all raw data files are stored as .npy files in the raw_data directory. 
         raw_data_files = list(raw_data_dir.glob("*.npy"))  # Assuming raw data files are stored as .npy files
         return raw_data_files
+
+    def measure(self) -> Tuple[Dict[str, float], List[str]]:
+        """``evaluate()``'s metrics as floats, for the evaluator registry."""
+        return {name: float(value) for name, value in self.evaluate().items()}, []
 
     def evaluate(self, tolerance: float = 1e-5) -> Dict[str, float]:
         configuration_history = self._load_data_for_evaluation()
@@ -215,13 +229,7 @@ class OfflineKinematicMotionPlanningEvaluator:
         Calculate the joint space length of the motion plan based on the configuration history.
         This is done by summing the Euclidean distances between consecutive configurations in the history.
         """
-        configuration_samples = self._configuration_history_as_samples(configuration_history)
-        length = 0.0
-        for i in range(1, len(configuration_samples)):
-            length += np.linalg.norm(
-                configuration_samples[i] - configuration_samples[i - 1]
-            )
-        return length
+        return joint_space_length(self._configuration_history_as_samples(configuration_history))
 
     def calculate_cartesian_space_length_of_plan(self, configuration_history: np.ndarray) -> float:
         """
@@ -231,17 +239,10 @@ class OfflineKinematicMotionPlanningEvaluator:
         Calculate the Cartesian space length of the motion plan based on the configuration history.
         This is done by summing the Euclidean distances between consecutive end-effector positions in the history.
         """
-        configuration_samples = self._configuration_history_as_samples(configuration_history)
-        length = 0.0
-        for i in range(1, len(configuration_samples)):
-            end_effector_position_current = self.get_end_effector_position(
-                configuration_samples[i]
-            )
-            end_effector_position_previous = self.get_end_effector_position(
-                configuration_samples[i - 1]
-            )
-            length += np.linalg.norm(end_effector_position_current - end_effector_position_previous)
-        return length
+        return cartesian_space_length(
+            self._configuration_history_as_samples(configuration_history),
+            self.get_end_effector_position,
+        )
 
     def _configuration_history_as_samples(self, configuration_history: np.ndarray) -> np.ndarray:
         """
