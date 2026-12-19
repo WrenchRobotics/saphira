@@ -70,7 +70,7 @@ A metric missing from a case is shown as blank for that case and is not compared
 
 ### Reading recorded data
 
-When `main()` builds the production with `with_watcher=True`, its brom_drake watcher records the ports it watches during the simulation. Read that data from memory through the watcher's port watchers. This works the same way when your script runs on its own and when Saphira runs it:
+When Saphira runs a case, the production's brom_drake watcher is always on: Saphira rewrites every `easy_cast_and_build()` call in the restaged script to pass `with_watcher=True`, even if your script passes `False` (also by position or inside `**options`). The watcher records the ports it watches during the simulation, including the pose of every body in the scene. Read that data from memory through the watcher's port watchers. When your script runs on its own, the same code works if it builds with `with_watcher=True` (brom_drake's default):
 
 ```python
 def saphira_metrics(production):

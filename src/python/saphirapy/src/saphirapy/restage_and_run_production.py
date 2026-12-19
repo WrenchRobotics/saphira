@@ -21,7 +21,7 @@ from saphirapy.productions.evaluators.grasp_success import GraspSuccessEvaluator
 from saphirapy.productions.evaluators.offline_kinematic_motion_planning import (
     OfflineKinematicMotionPlanningEvaluator,
 )
-from saphirapy.restaging import BromRestagingManager
+from saphirapy.restaging import BromRestagingManager, force_watcher_in_ast
 from saphirapy.scenarios import validate_scenario
 from saphirapy.syntax_tree.cast_member_option import CastMemberOption
 
@@ -280,6 +280,8 @@ def restage_and_run_one(
             method_to_call=str(actor_variant["method_to_call"]),
         )
         new_tree = manager.replace_cast_member_in_ast(new_tree, cast_calls[cast_call_index], actor_option)
+    # Last, so a replaced cast call is covered too: Saphira measures runs from the watcher.
+    new_tree = force_watcher_in_ast(new_tree, alt_production)
     new_tree = _append_production_return_to_main(new_tree)
 
     output_dir.mkdir(parents=True, exist_ok=True)
