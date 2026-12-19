@@ -9,7 +9,14 @@ from pathlib import Path
 from saphirapy.catalog import build_catalog, main, missing_productions
 from saphirapy.detect_production_map import detect_production_mapping
 
-SUPPORTED = ["GraspSelection1", "ChemLab1", "ShelfPlanning1", "ChemLab2", "CornellTech1"]
+SUPPORTED = [
+    "GraspSelection1",
+    "ChemLab1",
+    "ShelfPlanning1",
+    "ChemLab2",
+    "CornellTech1",
+    "WarehouseLogistics1",
+]
 
 # The JSON the website and backend read. Changing these keys needs a new schema_version.
 TOP_LEVEL_KEYS = {
@@ -67,11 +74,13 @@ class TestCatalog(unittest.TestCase):
         self.assertEqual(self.by_name["ShelfPlanning1"]["related"], ["ChemLab1"])
         self.assertEqual(self.by_name["CornellTech1"]["related"], ["ChemLab2"])
         self.assertEqual(self.by_name["GraspSelection1"]["related"], [])
+        self.assertEqual(self.by_name["WarehouseLogistics1"]["related"], [])
 
     def test_the_other_entries_are_coming_to_saphira(self):
         coming = {entry["name"] for entry in self.catalog["coming_to_saphira"]}
         self.assertFalse(coming & set(SUPPORTED))
-        self.assertIn("WarehouseLogistics1", coming)
+        # brom_drake catalogs these, but none has a starter yet (ChemLab3 is also broken).
+        self.assertIn("ChemLab3", coming)
 
     def test_it_names_the_installed_brom_drake(self):
         self.assertEqual(self.catalog["brom_drake_version"], version("brom_drake"))

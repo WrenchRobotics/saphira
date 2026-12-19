@@ -27,8 +27,9 @@ SUPPORTED_MOTION_PLANNING_TASKS: dict[type, ProductionTask] = {
 
 # Productions Saphira runs on their own, with no related productions to swap in: their fanout is
 # conditions cases only. Named one by one, because the catalog does not mark them stable yet
-# (GraspSelection1 is experimental), so a status filter would drop them.
-STANDALONE_PRODUCTION_NAMES: tuple[str, ...] = ("GraspSelection1",)
+# (both are experimental), so a status filter would drop them. WarehouseLogistics1 is the only
+# pick-and-place production that runs (ChemLab3 is broken), so it has nothing to swap in either.
+STANDALONE_PRODUCTION_NAMES: tuple[str, ...] = ("GraspSelection1", "WarehouseLogistics1")
 
 
 def _related_productions() -> dict[type, list[type]]:

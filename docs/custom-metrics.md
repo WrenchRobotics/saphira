@@ -1,6 +1,6 @@
 # Custom metrics
 
-Saphira reports a few metrics on its own, such as how far a motion plan ends from its goal or whether a GraspSelection1 grasp held. Your own measures of success, like whether a grasp held, peak joint torque, or time to first contact, can be reported alongside them. Add a `saphira_metrics` function to the production script that `saphira-run` already points at. Saphira calls it on every case and compares the results with your default branch, just like its built-in metrics.
+Saphira reports a few metrics on its own, such as how far a motion plan ends from its goal, whether a GraspSelection1 grasp held or whether a WarehouseLogistics1 object was placed. Your own measures of success, like whether a grasp held, peak joint torque, or time to first contact, can be reported alongside them. Add a `saphira_metrics` function to the production script that `saphira-run` already points at. Saphira calls it on every case and compares the results with your default branch, just like its built-in metrics.
 
 You don't install or import anything new. Your script still runs on its own with `python your_production.py`.
 
@@ -133,6 +133,14 @@ For `GraspSelection1` (brom_drake 1.2.1 and later), Saphira reports whether the 
 
 A missed object rides GraspSelection1's floor down, so it ends fast and far away. If your script's drop phase is long enough for the floor to stop, a dropped object ends at rest, and only its distance shows the miss. An object that turned in the hand but is still held counts as a success. Your script must advance its `Simulator` to `production.config.script.total_time()`. A run that stops earlier gets a warning instead of these metrics.
 
+For `WarehouseLogistics1` (brom_drake 1.2.6 and later), Saphira reports whether the object was placed, as brom_drake's `production.evaluate_placement()` judges it:
+
+| Metric | Better | Unit | Definition |
+|---|---|---|---|
+| `Placement Success` | higher | 0 or 1 | 1 when the pick-and-place script reached `kDone` and the object is at rest inside the placement region |
+
+A script that fails (a step timed out, or the object left the gripper during the carry) scores 0 but still exits normally, so this metric is what shows the failure. Saphira uses your script's own `evaluate_placement()` result if it called it, and calls it otherwise. Your script must let the pick-and-place script end: call `production.add_termination_monitor(simulator)`, then advance the `Simulator` to `production.time_limit`. A run that stops earlier gets a warning instead.
+
 Your script can change how these behave:
 
 - **Refine their comparison.** An entry in `SAPHIRA_METRICS` with a built-in metric's name replaces Saphira's definition for it, for example to add a `tolerance`. The value is still Saphira's.
@@ -174,3 +182,5 @@ Saphira calls `main()` itself and ignores the `if __name__ == "__main__":` block
 | `SAPHIRA_METRICS[…] …` | Fix the entry as the warning says. Allowed keys are `better`, `unit` and `tolerance`. |
 | `the simulation stopped at … before the script's total_time() …` | Advance the `Simulator` to `production.config.script.total_time()` in your GraspSelection1 script, so Saphira judges the grasp after the drop. |
 | `measuring Grasp Success failed …` | Read the traceback in the case's `stderr.log`. The case still reports its other metrics. |
+| `the simulation stopped at … with the pick-and-place script in …` | Call `production.add_termination_monitor(simulator)` and advance the `Simulator` to `production.time_limit` in your WarehouseLogistics1 script, so Saphira judges the placement after the script ends. |
+| `measuring Placement Success failed …` | Read the traceback in the case's `stderr.log`. The case still reports its other metrics. |
