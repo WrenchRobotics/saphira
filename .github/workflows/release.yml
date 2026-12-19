@@ -60,19 +60,27 @@ jobs:
           cache: pip
           cache-dependency-path: src/python/saphirapy/pyproject.toml
 
+      # The latest release is still the previous one: this release is created further down.
+      # Only "no release" or "a release before the catalog" skips the comparison; a failed
+      # lookup or download fails the release.
+      - name: Download the previous release's catalog
+        id: previous
+        run: .github/scripts/download-previous-catalog.sh previous
+
       - name: Build the productions catalog
         id: catalog
+        env:
+          PREVIOUS_FOUND: ${{ steps.previous.outputs.found }}
+          PREVIOUS_TAG: ${{ steps.previous.outputs.tag }}
         run: |
           set -euo pipefail
           # saphirapy's exact pin chooses brom_drake, as it does for saphira-run on this release.
           python -m pip install src/python/saphirapy
 
-          # The previous release's catalog, if it has one (releases before the catalog do not).
           args=(--output saphira-productions.json)
-          previous="$(gh release view --json tagName --jq .tagName 2>/dev/null || true)"
-          if [ -n "$previous" ] && gh release download "$previous" --pattern saphira-productions.json --dir previous 2>/dev/null; then
+          if [ "$PREVIOUS_FOUND" = true ]; then
             args+=(--require-superset-of previous/saphira-productions.json)
-            echo "Compared with $previous's catalog." >> "$GITHUB_STEP_SUMMARY"
+            echo "Compared with $PREVIOUS_TAG's catalog." >> "$GITHUB_STEP_SUMMARY"
           fi
           python -m saphirapy.catalog "${args[@]}"
 
