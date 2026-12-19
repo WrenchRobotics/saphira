@@ -28,7 +28,7 @@ Each case's stdout and stderr are saved as `stdout.log` and `stderr.log` next to
 
 The action writes its files under `$RUNNER_TEMP`, never into your checkout, and uploads them as an artifact (`saphira-results`, or `saphira-results-<name>` with a `name`). Later steps can read them from the `results-directory` (result JSON files) and `restaged-directory` (restaged productions) outputs.
 
-Each case runs with its restaged directory as its working directory, so files a production writes to relative paths (such as brom_drake's `./brom` watcher output) stay separate from cases running at the same time. The workspace stays on `PYTHONPATH`, so the example can still import modules from the repository, but paths it opens relative to the working directory resolve inside the case's restaged directory. The `brom` watcher output is not uploaded with the artifact.
+Each case runs with its restaged directory as its working directory, so files a production writes to relative paths (such as brom_drake's `./brom` watcher output) stay separate from cases running at the same time. The workspace stays on `PYTHONPATH`, so the example can still import modules from the repository, but paths it opens relative to the working directory resolve inside the case's restaged directory. The `brom` watcher output is not uploaded with the artifact. Saphira always builds the production with its watcher on (see [Reading recorded data](custom-metrics.md#reading-recorded-data)), so each case writes this output; for a long simulation it can be tens of megabytes.
 
 ## How results are posted
 

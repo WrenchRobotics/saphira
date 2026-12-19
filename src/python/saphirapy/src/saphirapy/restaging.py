@@ -35,6 +35,88 @@ def _is_production_class_name(name: str) -> bool:
     candidate = getattr(brom_all, name, None)
     return isinstance(candidate, type) and issubclass(candidate, brom_all.BaseProduction)
 
+def force_watcher_in_ast(tree: ast.AST, production_class: type) -> ast.AST:
+    """
+    **Description**
+
+    Makes every ``easy_cast_and_build()`` call in the tree build the production with its
+    brom_drake watcher on, since Saphira measures a run from what the watcher records.
+    ``with_watcher=False`` becomes ``True``, as does a positional value in its place, and a
+    call that leaves it out gets ``with_watcher=True`` (brom_drake's default) written out. When
+    the call unpacks keyword arguments (``**options``), they are merged into one dict that
+    ends with ``'with_watcher': True``, so a value inside them cannot turn it off either. A call
+    that unpacks positional arguments (``*args``) up to ``with_watcher``'s place is left as it
+    is, since they may already fill it.
+
+    **Arguments**
+
+    tree: ast.AST
+        The abstract syntax tree of the restaged file.
+
+    production_class: type
+        The production class the file constructs. Its ``easy_cast_and_build`` signature says
+        where ``with_watcher`` sits among the positional arguments; a production whose method
+        takes no ``with_watcher`` is left as it is.
+
+    **Returns**
+
+    ast.AST
+        A copy of the tree with the calls changed.
+    """
+    out = deepcopy(tree)
+    method = getattr(production_class, "easy_cast_and_build", None)
+    if method is None:
+        return out
+    parameters = inspect.signature(method).parameters
+    if "with_watcher" not in parameters:
+        return out
+    positional_names = [
+        parameter.name
+        for parameter in parameters.values()
+        if parameter.kind
+        in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    ]
+    if positional_names and positional_names[0] == "self":
+        positional_names = positional_names[1:]
+    watcher_index = (
+        positional_names.index("with_watcher") if "with_watcher" in positional_names else None
+    )
+
+    for node in ast.walk(out):
+        if not (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "easy_cast_and_build"
+        ):
+            continue
+
+        starred_before = (
+            watcher_index is not None
+            and any(isinstance(argument, ast.Starred) for argument in node.args[: watcher_index + 1])
+        )
+        if starred_before:
+            # *args may already fill with_watcher's place, so a keyword could clash with it.
+            continue
+        if watcher_index is not None and len(node.args) > watcher_index:
+            # Passed by position: turn it on in place, so later arguments keep their places.
+            node.args[watcher_index] = ast.Constant(value=True)
+            continue
+
+        node.keywords = [keyword for keyword in node.keywords if keyword.arg != "with_watcher"]
+        unpacked = [keyword for keyword in node.keywords if keyword.arg is None]
+        if unpacked:
+            merged = ast.Dict(
+                keys=[None] * len(unpacked) + [ast.Constant(value="with_watcher")],
+                values=[keyword.value for keyword in unpacked] + [ast.Constant(value=True)],
+            )
+            node.keywords = [keyword for keyword in node.keywords if keyword.arg is not None]
+            node.keywords.append(ast.keyword(arg=None, value=merged))
+        else:
+            node.keywords.append(ast.keyword(arg="with_watcher", value=ast.Constant(value=True)))
+
+    return ast.fix_missing_locations(out)
+
+
 class BromRestagingManager:
     """
     **Description*
@@ -448,6 +530,7 @@ class BromRestagingManager:
             print(f"Alternative productions to consider for restaging: {[prod.__name__ for prod in alternative_productions]}")
             for alt_prod in alternative_productions:
                 new_tree = self.replace_production_in_ast(parsed_tree, production_instantiations[0], alt_prod)
+                new_tree = force_watcher_in_ast(new_tree, alt_prod)
                 new_file_path = self.output_dir / f"{target_file.stem}_{alt_prod.__name__}.py"
 
                 # Write the new syntax tree to a new file
