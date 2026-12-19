@@ -53,11 +53,12 @@ jobs:
           cache: pip
           cache-dependency-path: src/python/saphirapy/pyproject.toml
 
-      # The same check release.yml makes, caught here before a release is tagged. Only "no
-      # release" or "a release before the catalog" skips it; a failed lookup or download fails.
+      # The same check release.yml makes, caught here before a release is tagged. Unlike
+      # release.yml, a failed lookup or download only warns and skips: on a pull request the unit
+      # tests and the starter matrix also catch a dropped production.
       - name: Download the last release's catalog
         id: previous
-        run: .github/scripts/download-previous-catalog.sh previous
+        run: .github/scripts/download-previous-catalog.sh --skip-on-error previous
 
       - name: Build the catalog and compare
         id: build
