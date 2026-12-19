@@ -134,7 +134,9 @@ jobs:
           report-mode: none
           kinds: productions
           max-concurrency: '2'
-          run-timeout-seconds: '300'
+          # ChemLab2's own case takes 86-266 s on GitHub's runners and has timed out at 300 s on a
+          # slow one; 450 s leaves room. Swapped cases that cannot plan run to this limit.
+          run-timeout-seconds: '450'
           python-version: ${{ env.PYTHON_VERSION }}
           name: Starter ${{ matrix.production }}
 
