@@ -9,7 +9,7 @@ Description:
     production is created. The first run downloads Drake's models archive from github.com
     (it is cached in ~/.cache/drake/package_map afterwards).
 
-    Saphira's conditions cases can swap the object for another YCB object from
+    Saphira's start-state cases can swap the object for another YCB object from
     GraspSelection1's catalog (GraspSelection1.Scenario) without editing this file.
 """
 
