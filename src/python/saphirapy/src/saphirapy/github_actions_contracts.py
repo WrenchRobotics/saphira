@@ -463,9 +463,9 @@ def _append_conditions_table(
         )
     _append_transposed_results_table(
         lines,
-        "#### Conditions Comparison",
+        "#### Start-State Comparison",
         [
-            "Conditions",
+            "Start state",
             "Production",
             "Cast Production",
             "Exit Code",

@@ -19,6 +19,7 @@ from saphirapy.fanout import (
     FANOUT_PATH,
     FanoutResolution,
     api_endpoint,
+    kind_label,
     plan_limit_message,
     resolve_fanout,
 )
@@ -413,6 +414,15 @@ def report_plan_limits(exhausted_kinds: list[dict[str, Any]]) -> None:
         print(f"::warning title=Saphira plan limit::{plan_limit_message(exhausted)}", flush=True)
 
 
+def exhausted_kinds_outputs(exhausted_kinds: list[dict[str, Any]]) -> dict[str, str]:
+    """The action outputs for kinds left out by the plan limit: a list in the `vary` input's
+    names, and JSON that keeps the Wrench API's own kind names for scripts that parse it."""
+    return {
+        "exhausted-kinds": ",".join(kind_label(item["kind"]) for item in exhausted_kinds),
+        "exhausted-kinds-json": json.dumps(exhausted_kinds),
+    }
+
+
 def write_output(path: str | None, key: str, value: str) -> None:
     if not path:
         return
@@ -503,8 +513,7 @@ def main() -> int:
         "fanout-request-id": resolution.request_id or "",
         "fanout-cases-json": json.dumps(resolution.cases),
         "remote-case-count": str(resolution.remote_case_count),
-        "exhausted-kinds": ",".join(item["kind"] for item in resolution.exhausted_kinds),
-        "exhausted-kinds-json": json.dumps(resolution.exhausted_kinds),
+        **exhausted_kinds_outputs(resolution.exhausted_kinds),
         "results-directory": str(args.result_directory),
         "result-count": str(len(results)),
         # Cases that timed out are simulation outcomes: reported, but not failures of the run.

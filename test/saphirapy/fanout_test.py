@@ -11,6 +11,7 @@ from urllib.error import HTTPError, URLError
 
 from saphirapy.facade import (
     build_fanout_context,
+    exhausted_kinds_outputs,
     parse_kinds,
     report_fanout_warnings,
     report_plan_limits,
@@ -656,6 +657,20 @@ class FacadeContextTest(unittest.TestCase):
         self.assertTrue(first.startswith("::warning title=Saphira plan limit::"))
         self.assertIn("monthly limit for casts cases (50 calls)", first)
         self.assertIn("resets on 2026-12-01 (UTC)", first)
+        second = printed.call_args_list[1].args[0]
+        self.assertIn("monthly limit for start-state cases (50 calls)", second)
+
+    def test_exhausted_kinds_outputs_list_vary_names_and_keep_the_api_names_in_json(self):
+        exhausted = [
+            {"kind": "casts", "limit": 50, "resets_on": "2026-12-01"},
+            {"kind": "conditions", "limit": 0, "resets_on": "2026-12-01"},
+        ]
+
+        outputs = exhausted_kinds_outputs(exhausted)
+
+        self.assertEqual(outputs["exhausted-kinds"], "casts,start-state")
+        self.assertEqual(json.loads(outputs["exhausted-kinds-json"]), exhausted)
+        self.assertEqual(exhausted_kinds_outputs([])["exhausted-kinds"], "")
 
     def test_plan_limit_message_and_json_round_trip(self):
         exhausted = [{"kind": "productions", "limit": 500, "resets_on": "2027-01-01"}]
