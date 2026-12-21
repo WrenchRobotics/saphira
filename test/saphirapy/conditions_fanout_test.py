@@ -365,10 +365,10 @@ class ConditionsSummaryTest(unittest.TestCase):
 
             summary = build_summary(str(results))
 
-        self.assertIn("#### Conditions Comparison", summary)
-        conditions = summary.split("#### Conditions Comparison")[1].split("####")[0]
+        self.assertIn("#### Start-State Comparison", summary)
+        conditions = summary.split("#### Start-State Comparison")[1].split("####")[0]
         self.assertIn(
-            '| Conditions | Defaults | shelf_pose = {"rpy":[0.0,0.0,0.3],"xyz":[0.0,1.1,0.6]}'
+            '| Start state | Defaults | shelf_pose = {"rpy":[0.0,0.0,0.3],"xyz":[0.0,1.1,0.6]}'
             "<br>table_height = 0.2 |",
             conditions,
         )
@@ -406,7 +406,7 @@ class ConditionsEndToEndTest(unittest.TestCase):
 
             summary = build_summary(str(root / "results"))
 
-        self.assertIn("#### Conditions Comparison", summary)
+        self.assertIn("#### Start-State Comparison", summary)
         self.assertIn("shelf_pose = {", summary)
 
 

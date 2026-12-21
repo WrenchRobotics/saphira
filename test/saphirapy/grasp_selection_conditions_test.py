@@ -207,9 +207,9 @@ class ChoiceMetadataTest(unittest.TestCase):
 
             summary = build_summary(str(results))
 
-        conditions = summary.split("#### Conditions Comparison")[1].split("####")[0]
+        conditions = summary.split("#### Start-State Comparison")[1].split("####")[0]
         self.assertIn(
-            "| Conditions | Defaults | path_to_object = ycb_005_tomato_soup_can |", conditions
+            "| Start state | Defaults | path_to_object = ycb_005_tomato_soup_can |", conditions
         )
 
 

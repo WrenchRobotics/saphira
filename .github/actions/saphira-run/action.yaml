@@ -82,7 +82,7 @@ outputs:
   exhausted-kinds:
     description: >-
       Comma-separated fanout kinds left out because the account's monthly plan limit for them is
-      used up, such as "casts". Empty when every kind was served.
+      used up, such as "casts" or "start-state". Empty when every kind was served.
     value: ${{ steps.run-facade.outputs.exhausted-kinds }}
   report-status:
     description: posted, fallback, skipped, or failed.

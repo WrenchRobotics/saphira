@@ -43,6 +43,9 @@ _SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]{0,199}$")
 # The service's fanout request ID, echoed back in reports; anything else is ignored.
 _REQUEST_ID = re.compile(r"^[A-Za-z0-9-]{1,64}$")
+# What users read for each kind. The Wrench API's name for start-state cases stays "conditions",
+# in requests, scopes and responses.
+KIND_LABELS = {"productions": "productions", "casts": "casts", "conditions": "start-state"}
 # An exhausted kind as the service names it, and the date part of its reset time.
 _KIND_NAME = re.compile(r"^[a-z_]{1,32}$")
 _RESET_DATE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
@@ -140,11 +143,16 @@ def exhausted_kinds_from_json(text: str) -> list[dict[str, Any]]:
     return _decode_exhausted_kinds(raw, reset_key="resets_on")
 
 
+def kind_label(kind: str) -> str:
+    """What users read for a kind the Wrench API names."""
+    return KIND_LABELS.get(kind, kind)
+
+
 def plan_limit_message(exhausted: dict[str, Any]) -> str:
     """One line saying a kind's monthly plan limit is used up, for logs, summaries and comments."""
     return (
-        f"Your plan's monthly limit for {exhausted['kind']} cases ({exhausted['limit']} calls) is "
-        f"used up, so Wrench sent none this run. It resets on {exhausted['resets_on']} (UTC). "
+        f"Your plan's monthly limit for {kind_label(exhausted['kind'])} cases "
+        f"({exhausted['limit']} calls) is used up, so Wrench sent none this run. It resets on {exhausted['resets_on']} (UTC). "
         "Your Wrench dashboard shows your usage."
     )
 
