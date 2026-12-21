@@ -6,7 +6,7 @@ object that Drake ships (the potted meat can), named with a Drake `package://` U
 The first run downloads Drake's models archive from github.com, so it needs network access. Later
 runs use the copy cached in `~/.cache/drake/package_map`.
 
-With the `conditions` kind, Saphira can run the same script against the other objects in
+With `vary: start-state`, Saphira can run the same script against the other objects in
 `GraspSelection1`'s catalog, without editing it:
 
 | Choice ID | Object |
