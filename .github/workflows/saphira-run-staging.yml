@@ -31,12 +31,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # TEMPORARY (start-state staging checks): this key's account has used its start-state limit.
           - name: Motion Planning
             path-to-example-run: src/examples/motion_planning1/chem.py
+            key-secret: WRENCH_SAPHIRA_STAGING_LIMITED_KEY
           # GraspSelection1's remote cases are the YCB conditions cases in the backend's
           # seeds/saphira/grasping.json, so staging must have that file seeded.
           - name: Grasping
             path-to-example-run: src/examples/grasping2/ycb_grasp.py
+            key-secret: WRENCH_SAPHIRA_STAGING_API_KEY
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -52,7 +55,7 @@ jobs:
           # No fallback: an unreachable staging backend should fail this check, not pass as a local run.
           fanout-source: remote
           api-url: ${{ env.API_BASE }}
-          api-key: ${{ secrets.WRENCH_SAPHIRA_STAGING_API_KEY }}
+          api-key: ${{ secrets[matrix.key-secret] }}
           # Wrench Saphira [Staging] must post the results; a workflow comment in its place fails the check.
           report-mode: app
           vary: productions,casts,start-state
@@ -60,6 +63,15 @@ jobs:
           run-timeout-seconds: '300'
           python-version: ${{ env.PYTHON_VERSION }}
           name: Staging ${{ matrix.name }}
+
+      - name: Show plan-limit outputs (temporary)
+        if: ${{ !cancelled() }}
+        env:
+          EXHAUSTED_KINDS: ${{ steps.saphira.outputs.exhausted-kinds }}
+          EXHAUSTED_KINDS_JSON: ${{ steps.saphira.outputs.exhausted-kinds-json }}
+        run: |
+          echo "exhausted-kinds: ${EXHAUSTED_KINDS}"
+          echo "exhausted-kinds-json: ${EXHAUSTED_KINDS_JSON}"
 
       - name: Verify remote fanout
         if: ${{ !cancelled() }}
@@ -83,3 +95,32 @@ jobs:
             echo "::error::No remote fanout cases ran."; failed=1
           fi
           exit "$failed"
+
+  # TEMPORARY (start-state staging checks): a pinned older release against today's staging backend.
+  old-release:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    name: Run Saphira v0.3.1 with staging fanout
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Run Saphira v0.3.1 with remote fanout
+        id: saphira
+        uses: WrenchRobotics/saphira/.github/actions/saphira-run@v0.3.1
+        with:
+          path-to-example-run: src/examples/motion_planning1/chem.py
+          fanout-source: remote
+          api-url: ${{ env.API_BASE }}
+          api-key: ${{ secrets.WRENCH_SAPHIRA_STAGING_API_KEY }}
+          report-mode: app
+          kinds: productions,casts,conditions
+          max-concurrency: '2'
+          run-timeout-seconds: '300'
+          python-version: ${{ env.PYTHON_VERSION }}
+          name: Staging v0.3.1
+      - name: Show remote fanout result
+        if: ${{ !cancelled() }}
+        env:
+          REMOTE_STATUS: ${{ steps.saphira.outputs.remote-status }}
+          REMOTE_CASE_COUNT: ${{ steps.saphira.outputs.remote-case-count }}
+        run: echo "remote-status=${REMOTE_STATUS} remote-case-count=${REMOTE_CASE_COUNT}"
