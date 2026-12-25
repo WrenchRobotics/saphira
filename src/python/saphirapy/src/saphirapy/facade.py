@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
@@ -29,7 +30,7 @@ from saphirapy.github_actions_contracts import (
     fails_run,
     finalize_result_payload,
 )
-from saphirapy.scenarios import validate_scenario, with_scenario_metadata
+from saphirapy.scenarios import scenario_subjects, validate_scenario, with_scenario_metadata
 
 # Case kinds beyond the baseline: productions are the related productions, casts the alternative
 # actors for each cast call, and conditions the production under other initial conditions
@@ -40,6 +41,11 @@ KINDS = ("productions", "casts", "conditions")
 # `start-state`.
 VARY_VALUES = {"productions": "productions", "casts": "casts", "start-state": "conditions"}
 DEPRECATED_VARY_VALUES = {"conditions": "start-state"}
+# `start-state.<subject>` asks only for start-state cases that change nothing but the chosen
+# subjects (saphira#45); brom_drake tags each Scenario field with one. Plain `start-state` asks
+# for all of them, whatever subjects are also listed.
+START_STATE_SUBJECTS = ("robot", "object", "environment")
+START_STATE_SUBJECT_VALUES = {f"start-state.{subject}": subject for subject in START_STATE_SUBJECTS}
 # The kinds of local cases when none are chosen. Remote fanout then gets every kind the key permits.
 DEFAULT_LOCAL_KINDS = ("productions",)
 # Debugging knobs. They set the defaults of --fanout-timeout-seconds and --progress, so they reach
@@ -349,22 +355,49 @@ def run_fanout(
     return sorted(completed, key=lambda result: result["case-id"])
 
 
-def parse_kinds(raw: str | None) -> list[str] | None:
-    """Parse a comma-separated `vary` list into kinds; empty means the defaults (None).
+@dataclass(frozen=True)
+class Vary:
+    """A parsed `vary` input: the kinds to vary and, if narrowed, the start-state subjects."""
 
-    Accepts the `vary` names (productions, casts, start-state) and, for older workflows, the
-    deprecated `conditions`, which means the same as start-state.
+    kinds: list[str] | None
+    start_state_subjects: list[str] | None = None
+
+
+def parse_vary(raw: str | None) -> Vary:
+    """Parse a comma-separated `vary` list; empty means the defaults (kinds None).
+
+    Accepts the `vary` names (productions, casts, start-state), `start-state.robot`,
+    `start-state.object` and `start-state.environment`, and, for older workflows, the deprecated
+    `conditions`, which means the same as start-state.
     """
     values = [value.strip() for value in (raw or "").split(",") if value.strip()]
     unknown = [
-        value for value in values if value not in VARY_VALUES and value not in DEPRECATED_VARY_VALUES
+        value
+        for value in values
+        if value not in VARY_VALUES
+        and value not in DEPRECATED_VARY_VALUES
+        and value not in START_STATE_SUBJECT_VALUES
     ]
     if unknown:
         raise ValueError(
-            f"Unknown vary values: {', '.join(unknown)}. Choose from {', '.join(VARY_VALUES)}."
+            f"Unknown vary values: {', '.join(unknown)}. Choose from "
+            f"{', '.join([*VARY_VALUES, *START_STATE_SUBJECT_VALUES])}."
         )
-    kinds = [VARY_VALUES.get(value, value) for value in values]
-    return list(dict.fromkeys(kinds)) or None
+    kinds = [
+        "conditions" if value in START_STATE_SUBJECT_VALUES else VARY_VALUES.get(value, value)
+        for value in values
+    ]
+    whole = any(value in ("start-state", "conditions") for value in values)
+    chosen = {
+        START_STATE_SUBJECT_VALUES[value] for value in values if value in START_STATE_SUBJECT_VALUES
+    }
+    subjects = None if whole or not chosen else [s for s in START_STATE_SUBJECTS if s in chosen]
+    return Vary(list(dict.fromkeys(kinds)) or None, subjects)
+
+
+def parse_kinds(raw: str | None) -> list[str] | None:
+    """The kinds of a `vary` list; see ``parse_vary``."""
+    return parse_vary(raw).kinds
 
 
 def build_fanout_context(
@@ -372,6 +405,7 @@ def build_fanout_context(
     local_cases: list[dict[str, str]],
     fanout_kinds: list[str] | None = None,
     environ: dict[str, str] | None = None,
+    start_state_subjects: list[str] | None = None,
 ) -> dict:
     """Describe this run to the fanout service. Every field is a selection hint, not a credential."""
     environ = os.environ if environ is None else environ
@@ -387,6 +421,8 @@ def build_fanout_context(
             context[key] = str(value)
     if fanout_kinds:
         context["fanout_kinds"] = fanout_kinds
+    if start_state_subjects:
+        context["start_state_subjects"] = start_state_subjects
     context["local_cases"] = [
         {"case-id": case["case-id"], "production-class": case["production-class"]}
         for case in local_cases[:MAX_CONTEXT_LOCAL_CASES]
@@ -447,7 +483,8 @@ def main() -> int:
         "--kinds",
         dest="kinds",
         default="",
-        help=f"Comma-separated things to vary besides the baseline: {', '.join(VARY_VALUES)}. "
+        help=f"Comma-separated things to vary besides the baseline: {', '.join(VARY_VALUES)}, "
+        f"or start-state narrowed to {', '.join(START_STATE_SUBJECT_VALUES)}. "
         f"Empty runs {', '.join(DEFAULT_LOCAL_KINDS)} locally and requests every kind the key "
         "permits from the Wrench API. --kinds and the value conditions are deprecated names.",
     )
@@ -468,9 +505,10 @@ def main() -> int:
         parser.error(f"{PROGRESS_ENV} must be one of {', '.join(PROGRESS_MODES)}")
 
     try:
-        kinds = parse_kinds(args.kinds)
+        vary = parse_vary(args.kinds)
     except ValueError as error:
         parser.error(str(error))
+    kinds = vary.kinds
     local_kinds = kinds or DEFAULT_LOCAL_KINDS
     target_file = locate_example(args.path_to_example_run).resolve()
     detection = detect_production_mapping(target_file)
@@ -487,10 +525,11 @@ def main() -> int:
         endpoint=api_endpoint(args.api_url, FANOUT_PATH),
         timeout_seconds=args.fanout_timeout_seconds,
         context=build_fanout_context(
-            detection, local_cases, kinds
+            detection, local_cases, kinds, start_state_subjects=vary.start_state_subjects
         ),
         actor_resolver=build_remote_actor_resolver(target_file),
         scenario_validator=validate_scenario,
+        subject_resolver=scenario_subjects,
     )
     report_fanout_warnings(resolution.warnings, os.environ.get("GITHUB_STEP_SUMMARY"))
     report_plan_limits(resolution.exhausted_kinds)
