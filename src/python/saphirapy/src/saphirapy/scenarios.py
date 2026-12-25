@@ -57,6 +57,24 @@ def validate_scenario(production_class_name: str, values: dict[str, Any]) -> dic
         ) from error
 
 
+# brom_drake tags a Scenario field it was not told about as environment (brom_drake 1.2.8 and
+# later); an older brom_drake tags none, so every field counts as environment there.
+DEFAULT_SUBJECT = "environment"
+
+
+def scenario_subjects(production_class_name: str, values: dict[str, Any]) -> frozenset[str]:
+    """What a start-state case changes: the subjects of the parameters it sets.
+
+    A null value keeps the production's default, so it changes nothing. Raises
+    ScenarioUnavailable when the production declares no Scenario.
+    """
+    fields = production_scenario(production_class_name).schema().get("fields", [])
+    subjects = {field["name"]: field.get("subject") or DEFAULT_SUBJECT for field in fields}
+    return frozenset(
+        subjects.get(name, DEFAULT_SUBJECT) for name, value in values.items() if value is not None
+    )
+
+
 def _metadata_value(value: Any) -> Any:
     if value is None:
         return DEFAULT_VALUE_LABEL

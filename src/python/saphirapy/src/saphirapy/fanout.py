@@ -87,6 +87,10 @@ class ScenarioUnavailable(ValueError):
 # Checks (production class name, scenario values) against the production's Brom Scenario and
 # returns the normalized values, or raises ScenarioUnavailable.
 ScenarioValidator = Callable[[str, dict[str, Any]], dict[str, Any]]
+# Returns the subjects (robot, object, environment) that a start-state case's scenario values
+# change, for (production class name, values), or raises ScenarioUnavailable.
+SubjectResolver = Callable[[str, dict[str, Any]], frozenset[str]]
+START_STATE_SUBJECTS = ("robot", "object", "environment")
 
 
 @dataclass(frozen=True)
@@ -443,12 +447,54 @@ def prepare_remote_cases(
     return prepared, warnings
 
 
+def filter_start_state_cases(
+    cases: list[dict[str, Any]],
+    subjects: frozenset[str],
+    subject_resolver: SubjectResolver | None,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Keep the cases that are not start-state cases, and the start-state cases whose every
+    subject is in ``subjects``. Returns the cases kept and a warning for each case skipped
+    because its subjects could not be found."""
+    kept: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    for case in cases:
+        scenario = case.get("scenario-json")
+        if not scenario:
+            kept.append(case)
+            continue
+        case_id = case.get("case-id") or case.get("production-class")
+        try:
+            if subject_resolver is None:
+                raise ScenarioUnavailable("no subject resolver is available")
+            case_subjects = subject_resolver(str(case["production-class"]), json.loads(scenario))
+        except ScenarioUnavailable as error:
+            warnings.append(f"Skipped remote case {case_id}: {error}")
+            continue
+        if case_subjects <= subjects:
+            kept.append(case)
+    return kept, warnings
+
+
 # --- Remote request ---------------------------------------------------------------------------
 
 
-def _decode_remote_cases(
-    response: HTTPResponse,
-) -> tuple[list[dict[str, Any]], str | None, list[dict[str, Any]]]:
+@dataclass(frozen=True)
+class RemoteFanout:
+    cases: list[dict[str, Any]]
+    request_id: str | None
+    exhausted_kinds: list[dict[str, Any]]
+    # The subjects the service filtered start-state cases by, or None when it did not (as an
+    # older service never does).
+    start_state_subjects: frozenset[str] | None = None
+
+
+def _decode_start_state_subjects(raw: Any) -> frozenset[str] | None:
+    if not isinstance(raw, list) or not raw or not all(item in START_STATE_SUBJECTS for item in raw):
+        return None
+    return frozenset(raw)
+
+
+def _decode_remote_cases(response: HTTPResponse) -> RemoteFanout:
     try:
         payload = json.loads(response.read().decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
@@ -463,7 +509,10 @@ def _decode_remote_cases(
     exhausted = _decode_exhausted_kinds(
         payload.get("exhausted_kinds") if isinstance(payload, dict) else None
     )
-    return cases, request_id, exhausted
+    subjects = _decode_start_state_subjects(
+        payload.get("start_state_subjects") if isinstance(payload, dict) else None
+    )
+    return RemoteFanout(cases, request_id, exhausted, subjects)
 
 
 def _error_detail(body: Any) -> str:
@@ -495,9 +544,9 @@ def fetch_remote_fanout(
     timeout_seconds: float = 10.0,
     context: dict[str, Any] | None = None,
     opener: Callable[..., HTTPResponse] = urlopen,
-) -> tuple[list[dict[str, Any]], str | None, list[dict[str, Any]]]:
-    """POST the run context and return the service's cases, request ID and exhausted kinds,
-    never logging either token."""
+) -> RemoteFanout:
+    """POST the run context and return the service's cases, request ID, exhausted kinds and
+    start-state filter, never logging either token."""
     body = {"schema_version": FANOUT_SCHEMA_VERSION, **(context or {})}
     request = Request(
         endpoint,
@@ -535,6 +584,7 @@ def resolve_fanout(
     context: dict[str, Any] | None = None,
     actor_resolver: ActorResolver | None = None,
     scenario_validator: ScenarioValidator | None = None,
+    subject_resolver: SubjectResolver | None = None,
     environ: Mapping[str, str] | None = None,
     opener: Callable[..., HTTPResponse] = urlopen,
 ) -> FanoutResolution:
@@ -548,6 +598,10 @@ def resolve_fanout(
     A GitHub Actions OIDC token goes with the request whenever the job can get one, as keys tied
     to a repository require. Without one the request is still made, and a warning says why when
     GitHub failed to provide it.
+
+    When ``context`` narrows start-state cases by ``start_state_subjects`` and the service does
+    not say it applied that filter, as an older service never does, Saphira filters the remote
+    start-state cases itself with ``subject_resolver``.
     """
     if source == "local":
         return FanoutResolution(merge_fanout_cases(local_cases, []), "local", "disabled")
@@ -570,7 +624,7 @@ def resolve_fanout(
         endpoint, environ=environ, timeout_seconds=timeout_seconds, opener=opener
     )
     try:
-        remote_cases, request_id, exhausted = fetch_remote_fanout(
+        remote = fetch_remote_fanout(
             endpoint,
             token=token,
             oidc_token=oidc_token,
@@ -589,7 +643,13 @@ def resolve_fanout(
             )
         raise
 
-    remote_cases, warnings = prepare_remote_cases(remote_cases, actor_resolver, scenario_validator)
+    remote_cases, warnings = prepare_remote_cases(remote.cases, actor_resolver, scenario_validator)
+    requested = (context or {}).get("start_state_subjects")
+    if requested and remote.start_state_subjects != frozenset(requested):
+        remote_cases, filter_warnings = filter_start_state_cases(
+            remote_cases, frozenset(requested), subject_resolver
+        )
+        warnings += filter_warnings
     cases = merge_fanout_cases(local_cases, remote_cases)
     return FanoutResolution(
         cases,
@@ -597,9 +657,9 @@ def resolve_fanout(
         "available",
         oidc_warnings + warnings,
         oidc_status,
-        request_id,
+        remote.request_id,
         remote_case_count=len(cases) - len(merge_fanout_cases(local_cases, [])),
-        exhausted_kinds=exhausted,
+        exhausted_kinds=remote.exhausted_kinds,
     )
 
 

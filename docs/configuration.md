@@ -9,7 +9,7 @@ The `saphira-run` action is the single entry point to Saphira. It detects the pr
 | `path-to-example-run` | required | The production script, or a directory to search. In a directory, the first `.py` file that imports from `brom_drake.productions` is used. |
 | `api-key` | none | Wrench API key, e.g. `${{ secrets.WRENCH_SAPHIRA_API_KEY }}`. Without it, only local cases run and the workflow posts its own PR comment. |
 | `api-url` | `https://api.wrenchrobotics.com` | The Wrench API to use for fanout and reports. See [Environments](#environments). |
-| `vary` | empty | What to vary besides the baseline: `productions`, `casts` and `start-state`. See [What to vary](#what-to-vary). |
+| `vary` | empty | What to vary besides the baseline: `productions`, `casts` and `start-state`, or start-state narrowed to `start-state.robot`, `start-state.object` or `start-state.environment`. See [What to vary](#what-to-vary). |
 | `fanout-source` | `remote-with-fallback` | Where cases come from. See [Fanout source](#fanout-source). |
 | `report-mode` | `auto` | How results are posted: `auto`, `app`, or `none`. See [Results and reports](results.md#how-results-are-posted). |
 | `name` | empty | Names these results. Needed when a workflow runs `saphira-run` more than once. See [Running more than once](#running-saphira-run-more-than-once). |
@@ -50,6 +50,20 @@ Every run includes the baseline: your production as written. `vary` adds more ca
 ```
 
 `vary` applies to local cases and to the cases requested from the Wrench API. When it is empty, local cases include `productions`, and the API returns every kind your key allows. Requesting a kind your key does not allow fails the run, and the error names the missing scope.
+
+### Choosing what the start state changes
+
+`start-state` asks for every start-state case. To ask only for cases that change one part of the scene, name it instead:
+
+- `start-state.robot`: the arm, its base (pedestal), its start and goal, and the gripper command.
+- `start-state.object`: the object the robot handles, and where it starts.
+- `start-state.environment`: everything else, such as tables, shelves and placement regions.
+
+```yaml
+          vary: productions,start-state.object
+```
+
+A case is chosen only if everything it changes is chosen, so `start-state.object` leaves out a case that moves both the object and the robot, and `start-state.object,start-state.robot` includes it. Plain `start-state` includes every case, whatever else is listed. The subjects come from the production's brom_drake `Scenario` (brom_drake 1.2.8 and later), which tags each parameter; an untagged parameter counts as `environment`, and a parameter left at its default counts as unchanged. A narrowed request counts against your plan's start-state limit the same as a full one.
 
 `vary` was called `kinds`, and `start-state` was called `conditions`. Both old names still work but are deprecated: a run that uses them gets a warning annotation, and they will be removed in a future release. Set `vary` or `kinds`, not both.
 

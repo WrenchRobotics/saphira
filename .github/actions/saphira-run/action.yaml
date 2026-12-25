@@ -32,8 +32,10 @@ inputs:
     description: >-
       Comma-separated things to vary besides the baseline: productions (related productions),
       casts (alternative actors) and start-state (the robot and scene's initial state, which
-      only the Wrench API provides). Empty runs productions locally and requests every kind the
-      key permits from the Wrench API.
+      only the Wrench API provides). start-state.robot, start-state.object and
+      start-state.environment ask only for start-state cases that change nothing but the chosen
+      subjects. Empty runs productions locally and requests every kind the key permits from the
+      Wrench API.
     required: false
     default: ''
   kinds:
@@ -141,9 +143,9 @@ runs:
         for value in "${values[@]}"; do
           value="${value//[[:space:]]/}"
           case "$value" in
-            ''|productions|casts|start-state) ;;
+            ''|productions|casts|start-state|start-state.robot|start-state.object|start-state.environment) ;;
             conditions) echo "::warning title=Saphira input::conditions is deprecated and will be removed in a future release. Use start-state instead." ;;
-            *) refuse "vary can contain productions, casts and start-state, not '$value'." ;;
+            *) refuse "vary can contain productions, casts, start-state, start-state.robot, start-state.object and start-state.environment, not '$value'." ;;
           esac
         done
         # brom_drake 1.x needs at least 3.14, and Drake publishes wheels up to 3.14.
