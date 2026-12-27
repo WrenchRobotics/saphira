@@ -21,6 +21,7 @@ from saphirapy.productions.evaluators.registry import evaluators_for, metric_def
 from saphirapy.restaging import BromRestagingManager, force_watcher_in_ast
 from saphirapy.scenarios import validate_scenario
 from saphirapy.syntax_tree.cast_member_option import CastMemberOption
+from saphirapy.syntax_tree.role_argument_reference import RoleArgumentReference
 
 
 def _yaml_scalar(value: object) -> str:
@@ -215,6 +216,24 @@ def collect_case_metrics(
     return merge_metrics(builtin_values, builtin_definitions, custom)
 
 
+def _current_actor(manager: BromRestagingManager, index: int, target) -> dict:
+    """What a cast target holds in the script, for the restaging manifest."""
+    if isinstance(target, RoleArgumentReference):
+        return {
+            "cast_call_index": index,
+            "expression": target.performer_expr,
+            "class_name": target.performer_class,
+            "actor_type": None,
+            "role": target.role,
+        }
+    return {
+        "cast_call_index": index,
+        "expression": target.cast_member_expr,
+        "class_name": manager._extract_class_name_from_instantiation(target.instantiation_node),
+        "actor_type": target.cast_member_type,
+    }
+
+
 def restage_and_run_one(
     target_file: Path,
     production_class_name: str,
@@ -245,30 +264,24 @@ def restage_and_run_one(
         new_tree = manager.apply_scenario_in_ast(
             new_tree, production_ref, alt_production, scenario
         )
-    cast_calls = manager.find_easy_cast_and_build_calls(parsed_tree)
-    current_actors = [
-        {
-            "cast_call_index": index,
-            "expression": cast_call.cast_member_expr,
-            "class_name": manager._extract_class_name_from_instantiation(
-                cast_call.instantiation_node
-            ),
-            "actor_type": cast_call.cast_member_type,
-        }
-        for index, cast_call in enumerate(cast_calls)
-    ]
+    cast_targets = manager.find_cast_targets(parsed_tree)
+    current_actors = [_current_actor(manager, index, target) for index, target in enumerate(cast_targets)]
     if actor_variant is not None:
         cast_call_index = int(actor_variant["cast_call_index"])
-        if cast_call_index >= len(cast_calls):
+        if cast_call_index >= len(cast_targets):
             raise ValueError(f"No cast call exists at index {cast_call_index}.")
         actor_option = CastMemberOption(
             name=str(actor_variant["name"]),
             import_statements=list(actor_variant["import_statements"]),
             instantiation_code=str(actor_variant["instantiation_code"]),
             variable_name=str(actor_variant["variable_name"]),
-            method_to_call=str(actor_variant["method_to_call"]),
+            method_to_call=str(actor_variant.get("method_to_call") or ""),
+            role=actor_variant.get("role"),
+            package_requirement=actor_variant.get("package_requirement"),
         )
-        new_tree = manager.replace_cast_member_in_ast(new_tree, cast_calls[cast_call_index], actor_option)
+        new_tree = manager.replace_cast_target_in_ast(
+            new_tree, cast_targets[cast_call_index], actor_option
+        )
     # Last, so a replaced cast call is covered too: Saphira measures runs from the watcher.
     new_tree = force_watcher_in_ast(new_tree, alt_production)
     new_tree = _append_production_return_to_main(new_tree)

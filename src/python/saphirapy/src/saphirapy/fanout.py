@@ -36,7 +36,14 @@ FANOUT_USER_AGENT = f"saphira-facade (fanout-schema/{FANOUT_SCHEMA_VERSION})"
 
 # Fields of a CastMemberOption that carry executable text. Only the local registry may supply them.
 CODE_FIELDS = frozenset(
-    {"import_statements", "instantiation_code", "variable_name", "method_to_call"}
+    {
+        "import_statements",
+        "instantiation_code",
+        "variable_name",
+        "method_to_call",
+        # A package to install comes only from the curated performer list
+        "package_requirement",
+    }
 )
 # Remote identifiers become file paths, artifact names, and class lookups on the runner.
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")

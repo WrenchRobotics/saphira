@@ -28,6 +28,20 @@ from .syntax_tree.cast_call_reference import CastCallReference
 from .syntax_tree.cast_member_option import CastMemberOption
 from .utils import identify_algorithm_type
 from .productions.cast_member_registry import get_alternatives_for_type
+from .productions.performer_registry import ROLE_CONSTANTS, ROLE_PARAMETERS
+from .syntax_tree.role_argument_reference import RoleArgumentReference
+
+CastTarget = CastCallReference | RoleArgumentReference
+
+
+def production_role_names(production_class: type) -> List[str]:
+    """The roles brom_drake's catalog lists for ``production_class`` (none if absent)."""
+    from brom_drake.productions.catalog import get_production_info
+
+    try:
+        return list(get_production_info(production_class.__name__).role_names)
+    except Exception:  # not in the catalog, or an older brom_drake
+        return []
 
 
 def _is_production_class_name(name: str) -> bool:
@@ -267,8 +281,7 @@ class BromRestagingManager:
         old_class_name = self._extract_class_name_from_instantiation(instantiation_node)
 
         cast_member_expression = ast.parse(
-            f"{new_cast_option.variable_name}.{new_cast_option.method_to_call}",
-            mode="eval",
+            new_cast_option.cast_member_expression(), mode="eval"
         ).body
         call_node.args[cast_ref.cast_member_arg_index] = cast_member_expression
 
@@ -283,6 +296,232 @@ class BromRestagingManager:
             self._remove_unused_import(out, old_class_name)
 
         return ast.fix_missing_locations(out)
+
+    # ---------- performers given for a role ----------
+
+    def find_role_arguments(
+        self,
+        tree: ast.AST,
+        production_classes: Optional[Dict[str, type]] = None,
+    ) -> List[RoleArgumentReference]:
+        """
+        **Description**
+
+        Finds the performers a script gives for its production's roles, so that a
+        cast can swap them by role name:
+
+        - an ``easy_cast_and_build()`` argument whose parameter takes a performer
+          (``tracker``, ``planner``; see ``ROLE_PARAMETERS``), passed by keyword or
+          by position, or not passed at all (then a swap adds it by keyword);
+        - the performer of a ``fill_role(kRole, performer)`` call.
+
+        A parameter counts only if the production's catalog entry lists its role, so
+        CornellTech1's offline ``planning_algorithm`` is never mistaken for an online
+        planner.
+
+        **Arguments**
+
+        tree: ast.AST
+            The script's syntax tree.
+        production_classes: dict, optional
+            Production variable name to class. By default, read from the script.
+        """
+        if production_classes is None:
+            try:
+                production_classes = {
+                    ref.variable_name: ref.production_class
+                    for ref in self.find_production_instances(tree)
+                }
+            except AssertionError:  # no production imported
+                production_classes = {}
+
+        references: List[RoleArgumentReference] = []
+        for node, node_path in self._iter_nodes_with_paths(tree):
+            if not (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+            ):
+                continue
+            production_var = node.func.value.id
+            production_class = production_classes.get(production_var)
+            if production_class is None:
+                continue
+            if node.func.attr == "easy_cast_and_build":
+                references.extend(
+                    self._role_arguments_of_call(tree, node, node_path, production_var, production_class)
+                )
+            elif node.func.attr == "fill_role" and len(node.args) >= 2:
+                role_expr = node.args[0]
+                constant = role_expr.attr if isinstance(role_expr, ast.Attribute) else getattr(role_expr, "id", None)
+                role = ROLE_CONSTANTS.get(constant)
+                if role is None:
+                    continue
+                references.append(
+                    self._role_reference(tree, node, node_path, production_var, role, "fill_role", node.args[1], 1)
+                )
+        return references
+
+    def _role_arguments_of_call(self, tree, node, node_path, production_var, production_class):
+        method = getattr(production_class, "easy_cast_and_build", None)
+        if method is None:
+            return []
+        parameters = [name for name in inspect.signature(method).parameters if name != "self"]
+        roles = set(production_role_names(production_class))
+        keywords = {keyword.arg: keyword.value for keyword in node.keywords if keyword.arg}
+        references = []
+        for index, parameter in enumerate(parameters):
+            role = ROLE_PARAMETERS.get(parameter)
+            if role is None or role not in roles:
+                continue
+            if parameter in keywords:
+                argument, positional_index = keywords[parameter], None
+            elif index < len(node.args):
+                argument, positional_index = node.args[index], index
+            else:
+                argument, positional_index = None, None
+            references.append(
+                self._role_reference(tree, node, node_path, production_var, role, parameter, argument, positional_index)
+            )
+        return references
+
+    def _role_reference(self, tree, node, node_path, production_var, role, parameter, argument, positional_index):
+        performer_class, uses_default = self._resolve_performer(tree, argument)
+        return RoleArgumentReference(
+            production_var=production_var,
+            role=role,
+            parameter=parameter,
+            performer_expr=None if argument is None else ast.unparse(argument),
+            positional_index=positional_index,
+            performer_class=performer_class,
+            uses_default=uses_default,
+            node=node,
+            node_path=node_path,
+            statement_path=self._enclosing_statement_path(tree, node_path),
+        )
+
+    def _resolve_performer(
+        self, tree: ast.AST, expression: Optional[ast.expr], depth: int = 0
+    ) -> Tuple[Optional[str], bool]:
+        """
+        **Description**
+
+        Reads, without running the script, what a performer argument builds.
+        Returns ``(class name, uses default)``:
+
+        - no argument, or ``None``: ``(None, True)``, the production's default;
+        - ``Cls(...)``: ``("Cls", False)``, when the name starts with a capital, as
+          class names do;
+        - ``f(...)`` for a function defined in the script: what its ``return``
+          statements build, when they all agree (all ``None``, or all the same
+          class);
+        - a variable: what its assignment builds;
+        - anything else, such as an imported factory: ``(None, False)``, unknown.
+          A function's name is never reported as a class.
+        """
+        if depth > 8:  # a chain of assignments or calls this long: give up
+            return None, False
+        if expression is None or (
+            isinstance(expression, ast.Constant) and expression.value is None
+        ):
+            return None, True
+        if isinstance(expression, ast.Name):
+            assignment, _ = self._find_variable_instantiation(tree, expression.id)
+            if assignment is None:
+                return None, False
+            return self._resolve_performer(tree, assignment.value, depth + 1)
+        if not isinstance(expression, ast.Call):
+            return None, False
+        func = expression.func
+        name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else None
+        if name is None:
+            return None, False
+        if isinstance(func, ast.Name):
+            definition = self._find_function_definition(tree, name)
+            if definition is not None:
+                return self._resolve_returns(tree, definition, depth)
+        return (name, False) if name[:1].isupper() else (None, False)
+
+    def _find_function_definition(self, tree: ast.AST, name: str) -> Optional[ast.FunctionDef]:
+        """The script's top-level ``def name(...)``, if any."""
+        for statement in getattr(tree, "body", []):
+            if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)) and statement.name == name:
+                return statement
+        return None
+
+    def _resolve_returns(self, tree, definition, depth) -> Tuple[Optional[str], bool]:
+        """What a function returns, when all of its ``return`` statements agree."""
+        returns, pending = [], list(definition.body)
+        while pending:  # its own returns, not those of functions defined inside it
+            node = pending.pop()
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
+                continue
+            if isinstance(node, ast.Return):
+                returns.append(node)
+            pending.extend(ast.iter_child_nodes(node))
+        if not returns:  # falls off the end: returns None
+            return None, True
+        results = {self._resolve_performer(tree, node.value, depth + 1) for node in returns}
+        if len(results) == 1:
+            return results.pop()
+        return None, False
+
+    def _enclosing_statement_path(self, tree: ast.AST, node_path: NodePath) -> NodePath:
+        """The path of the innermost statement (in a statement list) containing a node."""
+        for length in range(len(node_path), 0, -1):
+            prefix = node_path[:length]
+            if prefix[-1][1] is not None and isinstance(self._node_at_path(tree, prefix), ast.stmt):
+                return prefix
+        raise ValueError("The call is not inside a statement.")
+
+    def replace_role_argument_in_ast(
+        self,
+        tree: ast.AST,
+        role_ref: RoleArgumentReference,
+        new_cast_option: CastMemberOption,
+    ) -> ast.AST:
+        """
+        Casts ``new_cast_option`` for the role: its instantiation code goes right
+        before the statement with the call, and the call gets its variable.
+        """
+        out = deepcopy(tree)
+        call_node = self._node_at_path(out, role_ref.node_path)
+        if not isinstance(call_node, ast.Call):
+            raise ValueError("The role's call path no longer resolves to an ast.Call.")
+        performer = ast.parse(new_cast_option.cast_member_expression(), mode="eval").body
+
+        if role_ref.parameter == "fill_role":
+            call_node.args[1] = performer
+        elif role_ref.positional_index is not None:
+            call_node.args[role_ref.positional_index] = performer
+        else:
+            call_node.keywords = [k for k in call_node.keywords if k.arg != role_ref.parameter]
+            call_node.keywords.append(ast.keyword(arg=role_ref.parameter, value=performer))
+
+        statement = self._node_at_path(out, role_ref.statement_path)
+        self._replace_statement_at_path(
+            out,
+            role_ref.statement_path,
+            self._parse_code_to_ast(new_cast_option.instantiation_code) + [statement],
+        )
+        self._add_imports_from_option(out, new_cast_option)
+        return ast.fix_missing_locations(out)
+
+    def find_cast_targets(self, tree: ast.AST) -> List[CastTarget]:
+        """
+        Every cast member a cast can swap, in a fixed order: the planning algorithms
+        found by ``find_easy_cast_and_build_calls``, then the performers found by
+        ``find_role_arguments``. A cast case refers to one by its index here.
+        """
+        return [*self.find_easy_cast_and_build_calls(tree), *self.find_role_arguments(tree)]
+
+    def replace_cast_target_in_ast(
+        self, tree: ast.AST, target: CastTarget, new_cast_option: CastMemberOption
+    ) -> ast.AST:
+        """Swaps one cast target (from ``find_cast_targets``) for ``new_cast_option``."""
+        if isinstance(target, RoleArgumentReference):
+            return self.replace_role_argument_in_ast(tree, target, new_cast_option)
+        return self.replace_cast_member_in_ast(tree, target, new_cast_option)
 
     def _parse_code_to_ast(self, code_snippet: str) -> List[ast.stmt]:
         """Parse an instantiation snippet into one or more statements."""

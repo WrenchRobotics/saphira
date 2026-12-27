@@ -442,6 +442,8 @@ class FanoutTest(unittest.TestCase):
             }),
             remote_actor_case(**{"actor-variant-json": {"cast_call_index": 0, "actor": "a",
                                                          "instantiation_code": "x = 1"}}),
+            remote_actor_case(**{"actor-variant-json": {"cast_call_index": 0, "actor": "armour",
+                                                         "package_requirement": "evil==1.0"}}),
             {"case-id": "c", "production-class": "ChemLab1", "import_statements": ["import os"]},
             {
                 "case-id": "c",

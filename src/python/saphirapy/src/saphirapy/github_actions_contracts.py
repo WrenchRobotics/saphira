@@ -8,6 +8,12 @@ from saphirapy.productions.cast_member_registry import (
     get_alternatives_for_type,
 )
 from saphirapy.restaging import BromRestagingManager
+from saphirapy.productions.performer_registry import (
+    CURATED_PERFORMERS,
+    curated_performer_for_class,
+    performers_for_role,
+)
+from saphirapy.syntax_tree.role_argument_reference import RoleArgumentReference
 from saphirapy.fanout import (
     ActorResolver,
     RemoteActorUnavailable,
@@ -79,37 +85,74 @@ def _option_constructor_name(instantiation_code: str) -> str | None:
     return None
 
 
+def _option_dict(option) -> dict[str, Any]:
+    return {
+        "name": option.name,
+        "import_statements": option.import_statements,
+        "instantiation_code": option.instantiation_code,
+        "variable_name": option.variable_name,
+        "method_to_call": option.method_to_call,
+        "role": option.role,
+        "package_requirement": option.package_requirement,
+    }
+
+
 def find_alternative_actors_for_production(production_file: Path) -> list[dict[str, Any]]:
-    """Return registered actor replacements for each cast call in a production file."""
+    """
+    Return the registered replacements for each cast target in a production file: the
+    planning algorithms passed to ``easy_cast_and_build()`` (looked up by algorithm
+    type), then the performers given for a role (looked up by role name in the
+    curated list). ``cast_call_index`` is the target's index in
+    ``BromRestagingManager.find_cast_targets``.
+    """
     parsed_tree = ast.parse(production_file.read_text())
     manager = BromRestagingManager(output_dir=production_file.parent)
     actors: list[dict[str, Any]] = []
 
-    for cast_call_index, cast_call in enumerate(manager.find_easy_cast_and_build_calls(parsed_tree)):
+    for cast_call_index, target in enumerate(manager.find_cast_targets(parsed_tree)):
+        if isinstance(target, RoleArgumentReference):
+            current = curated_performer_for_class(
+                target.role, target.performer_class, target.uses_default
+            )
+            current_name = current.name if current is not None else None
+            actors.append(
+                {
+                    "cast_call_index": cast_call_index,
+                    "production_variable": target.production_var,
+                    "current_actor": target.performer_expr,
+                    "current_actor_class": target.performer_class,
+                    "actor_type": None,
+                    "role": target.role,
+                    "parameter": target.parameter,
+                    "alternatives": [
+                        _option_dict(performer.to_option(target.production_var))
+                        for performer in performers_for_role(target.role)
+                        if performer.name != current_name
+                    ],
+                }
+            )
+            continue
+
         current_actor_class = manager._extract_class_name_from_instantiation(
-            cast_call.instantiation_node
+            target.instantiation_node
         )
         alternatives = []
-        if cast_call.cast_member_type is not None:
+        if target.cast_member_type is not None:
             alternatives = [
-                {
-                    "name": option.name,
-                    "import_statements": option.import_statements,
-                    "instantiation_code": option.instantiation_code,
-                    "variable_name": option.variable_name,
-                    "method_to_call": option.method_to_call,
-                }
-                for option in get_alternatives_for_type(cast_call.cast_member_type)
+                _option_dict(option)
+                for option in get_alternatives_for_type(target.cast_member_type)
                 if _option_constructor_name(option.instantiation_code) != current_actor_class
             ]
 
         actors.append(
             {
                 "cast_call_index": cast_call_index,
-                "production_variable": cast_call.production_var,
-                "current_actor": cast_call.cast_member_expr,
+                "production_variable": target.production_var,
+                "current_actor": target.cast_member_expr,
                 "current_actor_class": current_actor_class,
-                "actor_type": cast_call.cast_member_type,
+                "actor_type": target.cast_member_type,
+                "role": None,
+                "parameter": None,
                 "alternatives": alternatives,
             }
         )
@@ -136,7 +179,7 @@ def build_remote_actor_resolver(production_file: Path) -> ActorResolver:
             }
         registered = {
             option.name for options in CAST_MEMBER_ALTERNATIVES.values() for option in options
-        }
+        } | {performer.name for performer in CURATED_PERFORMERS}
         if actor_name not in registered:
             raise RemoteActorUnavailable(
                 f"actor {actor_name!r} is not in this Saphira version's actor registry "
