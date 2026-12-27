@@ -96,10 +96,10 @@ class TestRestageAndRunProduction(unittest.TestCase):
             ), patch.object(restage_module, "_collect_additional_metrics", return_value={}):
                 manager = manager_cls.return_value
                 manager.find_production_instances.return_value = [fake_ref]
-                manager.find_easy_cast_and_build_calls.return_value = [fake_cast_call]
+                manager.find_cast_targets.return_value = [fake_cast_call]
                 manager._extract_class_name_from_instantiation.return_value = "Planner"
                 manager.replace_production_in_ast.return_value = rewritten_tree
-                manager.replace_cast_member_in_ast.return_value = rewritten_tree
+                manager.replace_cast_target_in_ast.return_value = rewritten_tree
 
                 result = restage_module.restage_and_run_one(
                     target_file=target_file,
@@ -115,7 +115,7 @@ class TestRestageAndRunProduction(unittest.TestCase):
             self.assertIn('cast_production_name: "actor-bidirectional_rrt-0"', manifest)
             self.assertIn('expression": "planner.plan"', manifest)
             self.assertIn('name: "bidirectional_rrt"', manifest)
-            manager.replace_cast_member_in_ast.assert_called_once()
+            manager.replace_cast_target_in_ast.assert_called_once()
 
 
     def test_restage_and_run_one_collects_the_scripts_custom_metrics(self):
@@ -147,7 +147,7 @@ class TestRestageAndRunProduction(unittest.TestCase):
                 manager.find_production_instances.return_value = [
                     SimpleNamespace(production_class=object)
                 ]
-                manager.find_easy_cast_and_build_calls.return_value = []
+                manager.find_cast_targets.return_value = []
                 manager.replace_production_in_ast.return_value = ast.parse(script)
 
                 result = restage_module.restage_and_run_one(
@@ -189,7 +189,7 @@ class TestRestageAndRunProduction(unittest.TestCase):
                 manager.find_production_instances.return_value = [
                     SimpleNamespace(production_class=object)
                 ]
-                manager.find_easy_cast_and_build_calls.return_value = []
+                manager.find_cast_targets.return_value = []
                 manager.replace_production_in_ast.return_value = ast.parse(script)
 
                 result = restage_module.restage_and_run_one(

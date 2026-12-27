@@ -42,7 +42,7 @@ The `saphira-run` action is the single entry point to Saphira. It detects the pr
 Every run includes the baseline: your production as written. `vary` adds more cases:
 
 - `productions` runs related productions (other scenes) with your current cast.
-- `casts` runs your production with each alternative actor, such as a different motion planner.
+- `casts` runs your production with each alternative actor, such as a different motion planner. For a production with roles, such as CircleCalibration1 or CornellTech2, it also swaps the performer you give for a role (for example `tracker=`) with each performer Saphira lists for that role, such as ARMOUR's tracker.
 - `start-state` runs your production from other initial states of the robot and scene, such as a different starting configuration, a moved shelf or a taller table. Only the Wrench API provides these cases; see [Start-state cases](#start-state-cases).
 
 ```yaml

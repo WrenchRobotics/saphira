@@ -1,0 +1,172 @@
+"""
+The curated performers Saphira can cast for a role, looked up by role name.
+
+brom_drake's roles (``kJointTrajectoryTracker``, ``kOnlineMotionPlanner``, ...) say
+which ports a performer must have, and packages declare their performers under
+``brom_drake.performers.<role name>`` entry points, each with a factory
+``create_performer(plant, arm_model, **config)``. Saphira does not run whatever an
+environment happens to declare: it only casts the performers listed here, each
+pinned to an exact package version and its PyPI hashes. The Wrench API sends a
+performer's name, never a package or a URL, and a name not in this list is refused.
+
+To add a performer, add an entry with the package's exact version and the sha256 of
+every file PyPI serves for that version (wheel and sdist), from
+``https://pypi.org/pypi/<package>/<version>/json``.
+"""
+
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Tuple
+
+from ..syntax_tree.cast_member_option import CastMemberOption
+
+#: The ``easy_cast_and_build`` parameters that take a performer, and their roles.
+ROLE_PARAMETERS: Dict[str, str] = {
+    "tracker": "JointTrajectoryTracker",
+    "planner": "OnlineMotionPlanner",
+}
+
+#: The role constants a script may pass to ``fill_role``, and their role names.
+ROLE_CONSTANTS: Dict[str, str] = {
+    "kJointTrajectoryTracker": "JointTrajectoryTracker",
+    "kOnlineMotionPlanner": "OnlineMotionPlanner",
+}
+
+#: The performer a production casts for a role when the script gives none.
+DEFAULT_PERFORMERS: Dict[str, str] = {"JointTrajectoryTracker": "inverse_dynamics"}
+
+LOADER_IMPORT = "from brom_drake.productions.roles.performers import load_performer_factory"
+
+
+@dataclass(frozen=True)
+class CuratedPerformer:
+    """
+    One performer Saphira may cast.
+
+    *Attributes*
+
+    name: str
+        The performer's entry point name (e.g., ``"armour"``), which is also how the
+        Wrench API refers to it.
+    role: str
+        The role it fills (e.g., ``"JointTrajectoryTracker"``).
+    package: str
+        The distribution that declares it.
+    version: str, optional
+        The exact version to install. None for brom_drake's own performers, which
+        come with the brom_drake that Saphira pins.
+    sha256: tuple of str
+        The hashes of every file PyPI serves for that version.
+    class_names: tuple of str
+        Classes the performer is an instance of, to recognise it in a script.
+    description: str
+        One line for reports.
+    """
+
+    name: str
+    role: str
+    package: str
+    version: Optional[str] = None
+    sha256: Tuple[str, ...] = field(default_factory=tuple)
+    class_names: Tuple[str, ...] = field(default_factory=tuple)
+    description: str = ""
+
+    @property
+    def needs_install(self) -> bool:
+        return self.version is not None
+
+    @property
+    def requirement(self) -> Optional[str]:
+        """``package==version``, or None when it ships with brom_drake."""
+        return f"{self.package}=={self.version}" if self.needs_install else None
+
+    def requirement_line(self) -> Optional[str]:
+        """A pip requirements line with hashes, for ``pip install --require-hashes``."""
+        if not self.needs_install:
+            return None
+        hashes = " ".join(f"--hash=sha256:{digest}" for digest in self.sha256)
+        return f"{self.requirement} {hashes}"
+
+    def variable_name(self) -> str:
+        return f"saphira_{self.name}"
+
+    def to_option(self, production_var: str) -> CastMemberOption:
+        """
+        The code that casts this performer in a script whose production is
+        ``production_var``. It builds the performer from the station's controller
+        plant (the arm's nominal model), after the production's scene is ready.
+        """
+        variable = self.variable_name()
+        code = (
+            f"getattr({production_var}, 'prepare_scene', lambda: None)()\n"
+            f"{variable} = load_performer_factory({self.role!r}, {self.name!r})(\n"
+            f"    {production_var}.station.controller_plant,\n"
+            f"    {production_var}.station.controller_arm,\n"
+            ")"
+        )
+        return CastMemberOption(
+            name=self.name,
+            import_statements=[LOADER_IMPORT],
+            instantiation_code=code,
+            variable_name=variable,
+            method_to_call="",
+            role=self.role,
+            package_requirement=self.requirement,
+        )
+
+
+CURATED_PERFORMERS: Tuple[CuratedPerformer, ...] = (
+    CuratedPerformer(
+        name="inverse_dynamics",
+        role="JointTrajectoryTracker",
+        package="brom_drake",
+        class_names=("InverseDynamicsTracker",),
+        description="brom_drake's default tracker: inverse dynamics with PD feedback.",
+    ),
+    CuratedPerformer(
+        name="armour",
+        role="JointTrajectoryTracker",
+        package="brom-robust-tracking-ideas",
+        version="0.1.0",
+        sha256=(
+            "62b0ac9eb713ca6149a3b1a8935f67f46417fe1871c5024574d52d21391aad0c",
+            "6e6f690d080eed22934ff7dc47ec5af9e4c4b33ef306bc21d1336aaa52cb03ec",
+        ),
+        class_names=("RobustTrackingArmController",),
+        description="ARMOUR's robust tracking controller, with tracking error bounds.",
+    ),
+)
+
+
+def performers_for_role(role: str) -> List[CuratedPerformer]:
+    """The curated performers for ``role`` (a role name), in the list's order."""
+    return [performer for performer in CURATED_PERFORMERS if performer.role == role]
+
+
+def get_curated_performer(name: str, role: Optional[str] = None) -> CuratedPerformer:
+    """
+    The curated performer called ``name`` (for ``role``, if given).
+
+    :raises KeyError: If no curated performer has that name and role.
+    """
+    for performer in CURATED_PERFORMERS:
+        if performer.name == name and (role is None or performer.role == role):
+            return performer
+    raise KeyError(f"No curated performer named {name!r}" + (f" for {role}" if role else ""))
+
+
+def curated_performer_for_class(
+    role: str, class_name: Optional[str], performer_expr: Optional[str] = None
+) -> Optional[CuratedPerformer]:
+    """
+    The curated performer a script casts for ``role``: the one whose class is
+    ``class_name``, or the production's default when the script gives no performer
+    (``performer_expr`` is missing or ``None``). None if it is not curated.
+    """
+    if class_name is None and performer_expr in (None, "None") and role in DEFAULT_PERFORMERS:
+        return get_curated_performer(DEFAULT_PERFORMERS[role], role)
+    if class_name is None:
+        return None
+    for performer in performers_for_role(role):
+        if class_name in performer.class_names:
+            return performer
+    return None
