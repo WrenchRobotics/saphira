@@ -19,6 +19,7 @@ from saphirapy.productions.evaluators.offline_kinematic_motion_planning import (
 )
 from saphirapy.productions.evaluators.placement_success import PlacementSuccessEvaluator
 from saphirapy.productions.evaluators.planned_motion import PlannedMotionEvaluator
+from saphirapy.productions.evaluators.production_metrics import ProductionMetricsEvaluator
 
 # (evaluator, the production classes it runs on)
 EVALUATORS: tuple[tuple[type[Evaluator], tuple[type, ...]], ...] = (
@@ -26,6 +27,7 @@ EVALUATORS: tuple[tuple[type[Evaluator], tuple[type, ...]], ...] = (
     (PlacementSuccessEvaluator, (brom_all.WarehouseLogistics1,)),
     (GraspSuccessEvaluator, (brom_all.GraspSelection1, brom_all.WarehouseLogistics1)),
     (PlannedMotionEvaluator, (brom_all.WarehouseLogistics1,)),
+    (ProductionMetricsEvaluator, (brom_all.CircleCalibration1, brom_all.CornellTech2)),
 )
 
 

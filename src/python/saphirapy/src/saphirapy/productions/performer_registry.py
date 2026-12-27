@@ -19,7 +19,9 @@ from typing import Dict, List, Optional, Tuple
 
 from ..syntax_tree.cast_member_option import CastMemberOption
 
-#: The ``easy_cast_and_build`` parameters that take a performer, and their roles.
+#: The ``easy_cast_and_build`` parameters that take a performer, and their roles, for
+#: brom_drake older than 1.3.3. Newer productions declare ``role_parameters`` themselves;
+#: see ``restaging.production_role_parameters``.
 ROLE_PARAMETERS: Dict[str, str] = {
     "tracker": "JointTrajectoryTracker",
     "planner": "OnlineMotionPlanner",

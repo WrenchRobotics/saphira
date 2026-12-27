@@ -29,7 +29,17 @@ SUPPORTED_MOTION_PLANNING_TASKS: dict[type, ProductionTask] = {
 # conditions cases only. Named one by one, because the catalog does not mark them stable yet
 # (both are experimental), so a status filter would drop them. WarehouseLogistics1 is the only
 # pick-and-place production that runs (ChemLab3 is broken), so it has nothing to swap in either.
-STANDALONE_PRODUCTION_NAMES: tuple[str, ...] = ("GraspSelection1", "WarehouseLogistics1")
+#
+# CircleCalibration1 (trajectory tracking) and CornellTech2 (online planning with a tracker) are
+# standalone too: their casts swap the performers for their roles, and no other production takes
+# the same performers. CornellTech2 is a subclass of CornellTech1, so the standalone list is
+# checked before the related productions.
+STANDALONE_PRODUCTION_NAMES: tuple[str, ...] = (
+    "GraspSelection1",
+    "WarehouseLogistics1",
+    "CircleCalibration1",
+    "CornellTech2",
+)
 
 
 def _related_productions() -> dict[type, list[type]]:
@@ -65,6 +75,8 @@ def related_production_names(production_class: type) -> list[str]:
     The other productions fanout runs a supported production's script in: the rest of its parent
     class's list, or none for a standalone production.
     """
+    if production_class in STANDALONE_PRODUCTIONS:
+        return []
     for parent_class, productions in RELATED_PRODUCTIONS.items():
         if issubclass(production_class, parent_class):
             return [prod.__name__ for prod in productions if prod is not production_class]

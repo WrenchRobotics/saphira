@@ -5,6 +5,7 @@ import unittest
 
 from saphirapy.detect_production_map import detect_production_mapping
 from saphirapy.github_actions_contracts import (
+    cast_case_status,
     build_cast_production_outputs,
     build_summary,
     case_status,
@@ -199,6 +200,33 @@ class TestGitHubActionContracts(unittest.TestCase):
 
             self.assertIn("| slow | 124 | 1.0 | timed-out |", summary)
             self.assertIn("Totals: 1 passed, 1 timed out, 1 failed", summary)
+
+    def test_a_failed_cast_case_is_reported_but_does_not_fail_the_run(self):
+        cast_case = {"actor-variant-json": '{"name": "armour"}'}
+        own_case = {"actor-variant-json": ""}
+        self.assertEqual(cast_case_status("failed", cast_case), "cast-failed")
+        self.assertFalse(fails_run("cast-failed"))
+        # The script's own cast, and every other kind of case, still fail the run
+        self.assertEqual(cast_case_status("failed", own_case), "failed")
+        self.assertEqual(cast_case_status("failed", {}), "failed")
+        self.assertTrue(fails_run("failed"))
+        # Passing and timed-out cast cases keep their status
+        self.assertEqual(cast_case_status("passed", cast_case), "passed")
+        self.assertEqual(cast_case_status("timed-out", cast_case), "timed-out")
+
+    def test_summary_counts_failed_cast_cases_apart_from_failures(self):
+        with TemporaryDirectory() as tmpdir:
+            results_directory = Path(tmpdir)
+            for name, exit_code in (("passed", 0), ("alternative", 1), ("broken", 1)):
+                finalize_result_payload(results_directory / f"{name}.json", name, exit_code, 1.0, "")
+            path = results_directory / "alternative.json"
+            payload = json.loads(path.read_text())
+            payload["status"] = "cast-failed"
+            path.write_text(json.dumps(payload))
+
+            summary = build_summary(str(results_directory))
+
+            self.assertIn("Totals: 1 passed, 1 cast failed, 1 failed", summary)
 
     def test_summary_includes_additional_metrics_when_present(self):
         with TemporaryDirectory() as tmpdir:

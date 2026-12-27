@@ -27,6 +27,7 @@ The `saphira-run` action is the single entry point to Saphira. It detects the pr
 | `result-count` | How many cases ran. |
 | `failed-count` | Cases that failed. The action fails when this is not zero. |
 | `timed-out-count` | Cases that timed out. They are reported but do not fail the run. |
+| `cast-failed-count` | Cast cases (an alternative Saphira swapped in) that failed. They are reported but do not fail the run. |
 | `detected-parent` | The production family Saphira detected. |
 | `fanout-source` | The fanout source that was used. |
 | `remote-status` | Whether remote fanout was available. |

@@ -42,9 +42,33 @@ def case_status(exit_code: Any, simulation_outcome: Any = None) -> str:
     return "failed"
 
 
+# A cast case (an alternative actor or performer Saphira swapped in) that failed. It is reported,
+# but does not fail the run: the alternative failing says something about the alternative, not
+# about the pull request. The script's own cast, and every other kind of case, still fail the run.
+CAST_FAILED_STATUS = "cast-failed"
+# Statuses that are reported but do not fail the run.
+REPORTED_NOT_FAILING_STATUSES = SIMULATION_OUTCOME_STATUSES | {CAST_FAILED_STATUS}
+
+
 def fails_run(status: str) -> bool:
     """Whether a case with this status fails the run."""
-    return status != "passed" and status not in SIMULATION_OUTCOME_STATUSES
+    return status != "passed" and status not in REPORTED_NOT_FAILING_STATUSES
+
+
+def _row_status(exit_code: Any, simulation_outcome: Any, recorded_status: Any) -> str:
+    """A result file's status: from its exit code, except a failure the facade recorded as a
+    failed cast case stays ``cast-failed``."""
+    status = case_status(exit_code, simulation_outcome)
+    if status == "failed" and recorded_status == CAST_FAILED_STATUS:
+        return CAST_FAILED_STATUS
+    return status
+
+
+def cast_case_status(status: str, case: dict) -> str:
+    """A case's status, with a failed cast case reported as ``cast-failed``."""
+    if status == "failed" and case.get("actor-variant-json"):
+        return CAST_FAILED_STATUS
+    return status
 
 
 class ResultRecord(TypedDict):
@@ -365,6 +389,7 @@ def _normalize_result_file(file_path: Path) -> ResultRecord:
     metric_warnings: list[str] = []
     comparison_type = "unmapped"
     comparison_metadata: dict[str, Any] = {}
+    recorded_status: Any = None
 
     try:
         payload = json.loads(file_path.read_text())
@@ -375,6 +400,7 @@ def _normalize_result_file(file_path: Path) -> ResultRecord:
         production_class = str(payload.get("production_class") or production_class)
         exit_code = str(payload.get("exit_code", "unknown"))
         simulation_outcome = payload.get("simulation_outcome")
+        recorded_status = payload.get("status")
         duration_seconds = str(payload.get("duration_seconds", "n/a"))
         comparison_type, comparison_metadata = _classify_comparison(payload, comparison_name)
         metrics_payload = payload.get("metrics")
@@ -398,7 +424,7 @@ def _normalize_result_file(file_path: Path) -> ResultRecord:
         "production_class": production_class,
         "exit_code": exit_code,
         "duration_seconds": duration_seconds,
-        "status": case_status(exit_code, simulation_outcome),
+        "status": _row_status(exit_code, simulation_outcome, recorded_status),
         "comparison_type": comparison_type,
         "comparison_metadata": comparison_metadata,
         "metrics": metrics,
@@ -588,6 +614,7 @@ def build_summary(
 
     pass_count = 0
     timed_out_count = 0
+    cast_failed_count = 0
     fail_count = 0
     parse_error_count = 0
 
@@ -598,6 +625,8 @@ def build_summary(
             pass_count += 1
         elif row["status"] == "timed-out":
             timed_out_count += 1
+        elif row["status"] == CAST_FAILED_STATUS:
+            cast_failed_count += 1
         else:
             fail_count += 1
 
@@ -715,7 +744,8 @@ def build_summary(
 
     lines.append("")
     timed_out = f"{timed_out_count} timed out, " if timed_out_count else ""
-    lines.append(f"Totals: {pass_count} passed, {timed_out}{fail_count} failed")
+    cast_failed = f"{cast_failed_count} cast failed, " if cast_failed_count else ""
+    lines.append(f"Totals: {pass_count} passed, {timed_out}{cast_failed}{fail_count} failed")
     if parse_error_count:
         lines.append(f"Warning: {parse_error_count} result file(s) could not be parsed")
     _append_metric_warnings(lines, rows)

@@ -15,6 +15,8 @@ SUPPORTED = [
     "ShelfPlanning1",
     "ChemLab2",
     "CornellTech1",
+    "CircleCalibration1",
+    "CornellTech2",
     "WarehouseLogistics1",
 ]
 
@@ -49,6 +51,8 @@ ENTRY_KEYS = {
     "starter_module",
     "starter_url",
     "scenario",
+    # Added in brom_drake 1.3.3 (an added field, so brom_drake's schema version stays 1)
+    "role_parameters",
 }
 
 
@@ -75,6 +79,8 @@ class TestCatalog(unittest.TestCase):
         self.assertEqual(self.by_name["CornellTech1"]["related"], ["ChemLab2"])
         self.assertEqual(self.by_name["GraspSelection1"]["related"], [])
         self.assertEqual(self.by_name["WarehouseLogistics1"]["related"], [])
+        self.assertEqual(self.by_name["CircleCalibration1"]["related"], [])
+        self.assertEqual(self.by_name["CornellTech2"]["related"], [])
 
     def test_the_other_entries_are_coming_to_saphira(self):
         coming = {entry["name"] for entry in self.catalog["coming_to_saphira"]}

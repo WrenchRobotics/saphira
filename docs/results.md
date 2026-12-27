@@ -2,13 +2,14 @@
 
 ## Case outcomes and timeouts
 
-Each case ends with one of three statuses:
+Each case ends with one of four statuses:
 
 - `passed`: the case exited with code 0.
 - `timed-out`: the case ran past `run-timeout-seconds` (900 by default) and exited with code 124. This usually means the algorithm is too expensive for the task, not that Saphira broke, so it is a simulation outcome rather than a failure: it is reported but does not fail the run.
+- `cast-failed`: a cast case failed, that is, a run with an alternative actor or performer that Saphira swapped in (another planner, or ARMOUR's tracker in place of yours). The alternative failing says something about the alternative, not about your pull request, so it is reported but does not fail the run. Your own cast still fails the run when it fails.
 - `failed`: any other exit code, or a worker that crashed.
 
-The `failed-count` output counts only `failed` cases, and the action fails when it is not zero. The `timed-out-count` output counts `timed-out` cases, which also appear in the job summary table and totals (`Totals: 3 passed, 1 timed out, 0 failed`) and as a notice on the run. The job passes or fails on the results themselves, whatever the report mode.
+The `failed-count` output counts only `failed` cases, and the action fails when it is not zero. The `timed-out-count` and `cast-failed-count` outputs count `timed-out` and `cast-failed` cases, which also appear in the job summary table and totals (`Totals: 3 passed, 1 timed out, 1 cast failed, 0 failed`) and as a notice or warning on the run. The job passes or fails on the results themselves, whatever the report mode.
 
 ## Result files
 

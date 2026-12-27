@@ -46,6 +46,16 @@ def detect_production_mapping(target_file: Path) -> dict:
 
     detected_class = production_instances[0].production_class
     detected_class_name = detected_class.__name__
+    # A standalone production is supported but has no related productions: its fanout is
+    # conditions and cast cases. Checked first, since CornellTech2 is a subclass of CornellTech1.
+    if detected_class in STANDALONE_PRODUCTIONS:
+        return {
+            "status": "ok",
+            "detected_parent_class": None,
+            "detected_production_class": detected_class_name,
+            "related_productions": [],
+        }
+
     for parent_class in RELATED_PRODUCTIONS:
         if issubclass(detected_class, parent_class):
             return {
@@ -56,16 +66,6 @@ def detect_production_mapping(target_file: Path) -> dict:
                     prod.__name__ for prod in RELATED_PRODUCTIONS[parent_class]
                 ],
             }
-
-    # A standalone production is supported but has no related productions: its fanout is
-    # conditions cases only.
-    if detected_class in STANDALONE_PRODUCTIONS:
-        return {
-            "status": "ok",
-            "detected_parent_class": None,
-            "detected_production_class": detected_class_name,
-            "related_productions": [],
-        }
 
     return {
         "status": "unmapped",

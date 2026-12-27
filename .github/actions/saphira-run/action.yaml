@@ -100,6 +100,9 @@ outputs:
   timed-out-count:
     description: Cases that timed out. They are reported but do not fail the run.
     value: ${{ steps.run-facade.outputs.timed-out-count }}
+  cast-failed-count:
+    description: Cast cases (an alternative Saphira swapped in) that failed. They are reported but do not fail the run.
+    value: ${{ steps.run-facade.outputs.cast-failed-count }}
   results-directory:
     description: Where the result JSON files are, for later steps that read them.
     value: ${{ steps.names.outputs.results-directory }}
@@ -347,9 +350,13 @@ runs:
         outcome="${{ steps.run-facade.outcome }}"
         failed_count="${{ steps.run-facade.outputs.failed-count }}"
         timed_out_count="${{ steps.run-facade.outputs.timed-out-count }}"
+        cast_failed_count="${{ steps.run-facade.outputs.cast-failed-count }}"
         result_count="${{ steps.run-facade.outputs.result-count }}"
         if [ -n "$timed_out_count" ] && [ "$timed_out_count" != '0' ]; then
           echo "::notice::${timed_out_count}/${result_count} Saphira fanout cases timed out. Timeouts are reported but do not fail this check."
+        fi
+        if [ -n "$cast_failed_count" ] && [ "$cast_failed_count" != '0' ]; then
+          echo "::warning::${cast_failed_count}/${result_count} Saphira cast cases failed with an alternative Saphira swapped in. They are reported but do not fail this check."
         fi
         if [ "$outcome" != 'success' ] && [ -z "$failed_count" ]; then
           echo "::error::Saphira facade run did not produce results (fanout crashed before reporting outputs)."

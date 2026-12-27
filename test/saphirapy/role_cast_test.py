@@ -57,8 +57,10 @@ ROLES = {
 }
 
 
-def fake_role_names(production_class):
-    return ROLES.get(production_class.__name__, [])
+def fake_role_parameters(production_class):
+    """What brom_drake older than 1.3.3 gives: the naming convention, for the listed roles."""
+    roles = ROLES.get(production_class.__name__, [])
+    return {parameter: role for parameter, role in ROLE_PARAMETERS.items() if role in roles}
 
 
 SCRIPT = '''
@@ -78,7 +80,7 @@ def main():
 class RoleArgumentDetectionTest(unittest.TestCase):
     def setUp(self):
         self.manager = BromRestagingManager(output_dir=Path("unused"))
-        patcher = patch.object(restaging_module, "production_role_names", fake_role_names)
+        patcher = patch.object(restaging_module, "production_role_parameters", fake_role_parameters)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -176,7 +178,7 @@ class RoleArgumentDetectionTest(unittest.TestCase):
 class RoleArgumentReplacementTest(unittest.TestCase):
     def setUp(self):
         self.manager = BromRestagingManager(output_dir=Path("unused"))
-        patcher = patch.object(restaging_module, "production_role_names", fake_role_names)
+        patcher = patch.object(restaging_module, "production_role_parameters", fake_role_parameters)
         patcher.start()
         self.addCleanup(patcher.stop)
         self.armour = get_curated_performer("armour").to_option("production")
@@ -256,9 +258,58 @@ class CuratedPerformerTest(unittest.TestCase):
         self.assertIsNone(curated_performer_for_class(role, "SomeOtherTracker"))
 
 
+class RoleParametersTest(unittest.TestCase):
+    """Which argument fills which role: declared by brom_drake 1.3.3, guessed before it."""
+
+    def test_declared_role_parameters_are_read_from_the_catalog(self):
+        from brom_drake.productions.catalog import list_productions
+
+        names = {info.name for info in list_productions()}
+        if "CornellTech2" not in names:
+            self.skipTest("needs brom_drake 1.3.3 or newer")
+        from brom_drake.productions.all import CircleCalibration1, CornellTech2, ShelfPlanning1
+
+        self.assertEqual(
+            restaging_module.production_role_parameters(CornellTech2),
+            {"planner": "OnlineMotionPlanner", "tracker": "JointTrajectoryTracker"},
+        )
+        self.assertEqual(
+            restaging_module.production_role_parameters(CircleCalibration1),
+            {"tracker": "JointTrajectoryTracker"},
+        )
+        self.assertEqual(restaging_module.production_role_parameters(ShelfPlanning1), {})
+
+    def test_a_declared_parameter_with_any_name_is_found(self):
+        class ControllerProduction:
+            def easy_cast_and_build(self, controller=None, with_watcher=False):
+                pass
+
+        declared = {"controller": "JointTrajectoryTracker"}
+        manager = BromRestagingManager(output_dir=Path("unused"))
+        tree = ast.parse("production.easy_cast_and_build(controller=Armour(plant))\n")
+        with patch.object(restaging_module, "production_role_parameters", lambda cls: declared):
+            refs = manager.find_role_arguments(tree, {"production": ControllerProduction})
+        self.assertEqual([(r.parameter, r.role) for r in refs], [("controller", "JointTrajectoryTracker")])
+
+    def test_older_brom_drake_falls_back_to_the_naming_convention(self):
+        class OldInfo:  # a catalog entry without role_parameters
+            role_names = ["JointTrajectoryTracker"]
+
+        with patch(
+            "brom_drake.productions.catalog.get_production_info", lambda name: OldInfo()
+        ):
+            self.assertEqual(
+                restaging_module.production_role_parameters(FakeTrackingProduction),
+                {"tracker": "JointTrajectoryTracker"},
+            )
+
+    def test_a_production_outside_the_catalog_has_no_role_parameters(self):
+        self.assertEqual(restaging_module.production_role_parameters(FakeOnlineProduction), {})
+
+
 class ActorListingTest(unittest.TestCase):
     def setUp(self):
-        patcher = patch.object(restaging_module, "production_role_names", fake_role_names)
+        patcher = patch.object(restaging_module, "production_role_parameters", fake_role_parameters)
         patcher.start()
         self.addCleanup(patcher.stop)
         finder = patch.object(
