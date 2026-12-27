@@ -218,6 +218,51 @@ class RoleArgumentReplacementTest(unittest.TestCase):
         compile(out, "<swapped>", "exec")
 
 
+class CastBuiltMarkerTest(unittest.TestCase):
+    """The restaged script records whether it got past building its cast."""
+
+    SOURCE = (
+        "def main(production, fail_in='nothing'):\n"
+        "    if fail_in == 'setup':\n"
+        "        raise RuntimeError('could not build the performer')\n"
+        "    diagram = production.easy_cast_and_build(tracker=None)\n"
+        "    if fail_in == 'simulation':\n"
+        "        raise RuntimeError('diverged')\n"
+        "    return diagram\n"
+    )
+
+    def setUp(self):
+        self.manager = BromRestagingManager(output_dir=Path("unused"))
+        patcher = patch.object(restaging_module, "production_role_parameters", fake_role_parameters)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def run_swapped(self, fail_in):
+        tree = ast.parse(self.SOURCE)
+        (target,) = self.manager.find_role_arguments(tree, {"production": FakeTrackingProduction})
+        option = get_curated_performer("armour").to_option("production")
+        option.instantiation_code = "saphira_armour = object()"
+        swapped = ast.unparse(self.manager.replace_cast_target_in_ast(tree, target, option))
+        namespace = {}
+        exec(compile(swapped, "<swapped>", "exec"), namespace)
+        try:
+            namespace["main"](FakeTrackingProduction(), fail_in)
+        except RuntimeError:
+            pass
+        return swapped, namespace.get(restaging_module.CAST_BUILT_FLAG, False)
+
+    def test_the_flag_is_set_right_after_the_cast_is_built(self):
+        swapped, built = self.run_swapped("nothing")
+        self.assertTrue(built)
+        self.assertLess(swapped.index("easy_cast_and_build("), swapped.index(restaging_module.CAST_BUILT_FLAG))
+
+    def test_a_failure_before_the_cast_is_built_leaves_the_flag_unset(self):
+        self.assertFalse(self.run_swapped("setup")[1])
+
+    def test_a_failure_in_simulation_comes_after_the_flag(self):
+        self.assertTrue(self.run_swapped("simulation")[1])
+
+
 class CuratedPerformerTest(unittest.TestCase):
     def test_every_entry_is_pinned_and_hashed_or_ships_with_brom_drake(self):
         for performer in CURATED_PERFORMERS:

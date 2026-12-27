@@ -10,8 +10,9 @@ case, so a remote case cannot make Saphira install anything else.
 
 Packages are installed with ``--no-deps``: a curated package's dependencies must already be among
 Saphira's own pinned dependencies (brom_drake, drake, numpy, ...), which is checked when an entry
-is added. A failed install does not stop the run: the cases that needed it fail on their own and
-are reported as failed casts (see ``github_actions_contracts.CAST_FAILED_STATUS``).
+is added. A failed install does not stop the other cases: the cases that needed it fail before their cast
+is built, so they are reported as cast errors (see ``github_actions_contracts.CAST_ERROR_STATUS``),
+which fail the run: Saphira could not keep its casting contract.
 """
 
 from __future__ import annotations

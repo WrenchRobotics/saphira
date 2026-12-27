@@ -42,9 +42,14 @@ def case_status(exit_code: Any, simulation_outcome: Any = None) -> str:
     return "failed"
 
 
-# A cast case (an alternative actor or performer Saphira swapped in) that failed. It is reported,
-# but does not fail the run: the alternative failing says something about the alternative, not
-# about the pull request. The script's own cast, and every other kind of case, still fail the run.
+# A cast case is a run with an alternative actor or performer Saphira swapped in. When one fails,
+# where it failed decides what it means:
+# - cast-error: before its cast was built (restaging, installing the performer's package, building
+#   the performer, easy_cast_and_build). Saphira's casting contract, or the production's role
+#   contract, is broken, so it fails the run like any failure.
+# - cast-failed: after its cast was built, in simulation. The alternative failing says something
+#   about the alternative, not about the pull request, so it is reported but does not fail the run.
+CAST_ERROR_STATUS = "cast-error"
 CAST_FAILED_STATUS = "cast-failed"
 # Statuses that are reported but do not fail the run.
 REPORTED_NOT_FAILING_STATUSES = SIMULATION_OUTCOME_STATUSES | {CAST_FAILED_STATUS}
@@ -57,18 +62,21 @@ def fails_run(status: str) -> bool:
 
 def _row_status(exit_code: Any, simulation_outcome: Any, recorded_status: Any) -> str:
     """A result file's status: from its exit code, except a failure the facade recorded as a
-    failed cast case stays ``cast-failed``."""
+    cast error or a failed cast case keeps that status."""
     status = case_status(exit_code, simulation_outcome)
-    if status == "failed" and recorded_status == CAST_FAILED_STATUS:
-        return CAST_FAILED_STATUS
+    if status == "failed" and recorded_status in (CAST_ERROR_STATUS, CAST_FAILED_STATUS):
+        return str(recorded_status)
     return status
 
 
-def cast_case_status(status: str, case: dict) -> str:
-    """A case's status, with a failed cast case reported as ``cast-failed``."""
-    if status == "failed" and case.get("actor-variant-json"):
-        return CAST_FAILED_STATUS
-    return status
+def cast_case_status(status: str, case: dict, cast_built: Any = False) -> str:
+    """
+    A case's status, with a failed cast case split by where it failed: ``cast-failed`` when
+    its cast was built (``cast_built``, from the result file) and ``cast-error`` when it was not.
+    """
+    if status != "failed" or not case.get("actor-variant-json"):
+        return status
+    return CAST_FAILED_STATUS if cast_built is True else CAST_ERROR_STATUS
 
 
 class ResultRecord(TypedDict):
@@ -615,6 +623,7 @@ def build_summary(
     pass_count = 0
     timed_out_count = 0
     cast_failed_count = 0
+    cast_error_count = 0
     fail_count = 0
     parse_error_count = 0
 
@@ -628,6 +637,7 @@ def build_summary(
         elif row["status"] == CAST_FAILED_STATUS:
             cast_failed_count += 1
         else:
+            cast_error_count += row["status"] == CAST_ERROR_STATUS
             fail_count += 1
 
     production_rows = [row for row in rows if row["comparison_type"] == "production"]
@@ -745,7 +755,14 @@ def build_summary(
     lines.append("")
     timed_out = f"{timed_out_count} timed out, " if timed_out_count else ""
     cast_failed = f"{cast_failed_count} cast failed, " if cast_failed_count else ""
-    lines.append(f"Totals: {pass_count} passed, {timed_out}{cast_failed}{fail_count} failed")
+    cast_errors = (
+        f" (including {cast_error_count} cast error{'s' if cast_error_count != 1 else ''})"
+        if cast_error_count
+        else ""
+    )
+    lines.append(
+        f"Totals: {pass_count} passed, {timed_out}{cast_failed}{fail_count} failed{cast_errors}"
+    )
     if parse_error_count:
         lines.append(f"Warning: {parse_error_count} result file(s) could not be parsed")
     _append_metric_warnings(lines, rows)

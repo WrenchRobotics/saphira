@@ -33,6 +33,11 @@ from .syntax_tree.role_argument_reference import RoleArgumentReference
 
 CastTarget = CastCallReference | RoleArgumentReference
 
+#: A module-level flag that a restaged script sets right after the call that builds its cast.
+#: A cast case that fails before setting it could not even be set up (a "cast error"); one that
+#: fails after it was set up and then failed in simulation.
+CAST_BUILT_FLAG = "__saphira_cast_built__"
+
 
 def production_role_names(production_class: type) -> List[str]:
     """The roles brom_drake's catalog lists for ``production_class`` (none if absent)."""
@@ -540,10 +545,30 @@ class BromRestagingManager:
     def replace_cast_target_in_ast(
         self, tree: ast.AST, target: CastTarget, new_cast_option: CastMemberOption
     ) -> ast.AST:
-        """Swaps one cast target (from ``find_cast_targets``) for ``new_cast_option``."""
+        """
+        Swaps one cast target (from ``find_cast_targets``) for ``new_cast_option``, and marks
+        the point where the cast is built: right after the statement with the call, the
+        restaged script sets ``CAST_BUILT_FLAG``.
+        """
+        # Marked first, on the original tree: the flag goes after the call's statement, so the
+        # target's paths (the call and everything before it) still resolve.
+        marked = self.mark_cast_built(tree, target)
         if isinstance(target, RoleArgumentReference):
-            return self.replace_role_argument_in_ast(tree, target, new_cast_option)
-        return self.replace_cast_member_in_ast(tree, target, new_cast_option)
+            return self.replace_role_argument_in_ast(marked, target, new_cast_option)
+        return self.replace_cast_member_in_ast(marked, target, new_cast_option)
+
+    def mark_cast_built(self, tree: ast.AST, target: CastTarget) -> ast.AST:
+        """A copy of ``tree`` that sets ``CAST_BUILT_FLAG`` after the target's call statement."""
+        out = deepcopy(tree)
+        statement_path = (
+            target.statement_path
+            if isinstance(target, RoleArgumentReference)
+            else self._enclosing_statement_path(out, target.node_path)
+        )
+        statement = self._node_at_path(out, statement_path)
+        marker = ast.parse(f"globals()[{CAST_BUILT_FLAG!r}] = True").body
+        self._replace_statement_at_path(out, statement_path, [statement, *marker])
+        return ast.fix_missing_locations(out)
 
     def _parse_code_to_ast(self, code_snippet: str) -> List[ast.stmt]:
         """Parse an instantiation snippet into one or more statements."""

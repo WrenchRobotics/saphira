@@ -201,18 +201,24 @@ class TestGitHubActionContracts(unittest.TestCase):
             self.assertIn("| slow | 124 | 1.0 | timed-out |", summary)
             self.assertIn("Totals: 1 passed, 1 timed out, 1 failed", summary)
 
-    def test_a_failed_cast_case_is_reported_but_does_not_fail_the_run(self):
+    def test_a_failed_cast_case_is_split_by_where_it_failed(self):
         cast_case = {"actor-variant-json": '{"name": "armour"}'}
         own_case = {"actor-variant-json": ""}
-        self.assertEqual(cast_case_status("failed", cast_case), "cast-failed")
+        # Failed in simulation, after its cast was built: reported, not failing
+        self.assertEqual(cast_case_status("failed", cast_case, True), "cast-failed")
         self.assertFalse(fails_run("cast-failed"))
+        # Failed before its cast was built (or no result file says): a cast error, failing
+        self.assertEqual(cast_case_status("failed", cast_case, False), "cast-error")
+        self.assertEqual(cast_case_status("failed", cast_case), "cast-error")
+        self.assertEqual(cast_case_status("failed", cast_case, None), "cast-error")
+        self.assertTrue(fails_run("cast-error"))
         # The script's own cast, and every other kind of case, still fail the run
-        self.assertEqual(cast_case_status("failed", own_case), "failed")
+        self.assertEqual(cast_case_status("failed", own_case, True), "failed")
         self.assertEqual(cast_case_status("failed", {}), "failed")
         self.assertTrue(fails_run("failed"))
         # Passing and timed-out cast cases keep their status
-        self.assertEqual(cast_case_status("passed", cast_case), "passed")
-        self.assertEqual(cast_case_status("timed-out", cast_case), "timed-out")
+        self.assertEqual(cast_case_status("passed", cast_case, True), "passed")
+        self.assertEqual(cast_case_status("timed-out", cast_case, False), "timed-out")
 
     def test_summary_counts_failed_cast_cases_apart_from_failures(self):
         with TemporaryDirectory() as tmpdir:
@@ -227,6 +233,21 @@ class TestGitHubActionContracts(unittest.TestCase):
             summary = build_summary(str(results_directory))
 
             self.assertIn("Totals: 1 passed, 1 cast failed, 1 failed", summary)
+
+    def test_summary_counts_cast_errors_as_failures(self):
+        with TemporaryDirectory() as tmpdir:
+            results_directory = Path(tmpdir)
+            for name, exit_code in (("passed", 0), ("unbuildable", 1)):
+                finalize_result_payload(results_directory / f"{name}.json", name, exit_code, 1.0, "")
+            path = results_directory / "unbuildable.json"
+            payload = json.loads(path.read_text())
+            payload["status"] = "cast-error"
+            path.write_text(json.dumps(payload))
+
+            summary = build_summary(str(results_directory))
+
+            self.assertIn("| unbuildable | 1 | 1.0 | cast-error |", summary)
+            self.assertIn("Totals: 1 passed, 1 failed (including 1 cast error)", summary)
 
     def test_summary_includes_additional_metrics_when_present(self):
         with TemporaryDirectory() as tmpdir:

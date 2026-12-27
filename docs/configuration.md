@@ -25,9 +25,10 @@ The `saphira-run` action is the single entry point to Saphira. It detects the pr
 | `report-status` | `posted`, `fallback`, `skipped`, or `failed`. |
 | `report-url` | The run's report page on the Wrench website or, where the API does not link one, the app's PR comment or Check. |
 | `result-count` | How many cases ran. |
-| `failed-count` | Cases that failed. The action fails when this is not zero. |
+| `failed-count` | Cases that failed, including cast errors. The action fails when this is not zero. |
 | `timed-out-count` | Cases that timed out. They are reported but do not fail the run. |
-| `cast-failed-count` | Cast cases (an alternative Saphira swapped in) that failed. They are reported but do not fail the run. |
+| `cast-failed-count` | Cast cases (an alternative Saphira swapped in) that failed in simulation. They are reported but do not fail the run. |
+| `cast-error-count` | Cast cases that could not be set up. They fail the run, and are counted in `failed-count` too. |
 | `detected-parent` | The production family Saphira detected. |
 | `fanout-source` | The fanout source that was used. |
 | `remote-status` | Whether remote fanout was available. |

@@ -95,14 +95,17 @@ outputs:
   result-count:
     value: ${{ steps.run-facade.outputs.result-count }}
   failed-count:
-    description: Cases that failed the run. Cases that timed out are not counted.
+    description: Cases that failed the run, including cast errors. Cases that timed out and failed cast cases are not counted.
     value: ${{ steps.run-facade.outputs.failed-count }}
   timed-out-count:
     description: Cases that timed out. They are reported but do not fail the run.
     value: ${{ steps.run-facade.outputs.timed-out-count }}
   cast-failed-count:
-    description: Cast cases (an alternative Saphira swapped in) that failed. They are reported but do not fail the run.
+    description: Cast cases (an alternative Saphira swapped in) that failed in simulation. They are reported but do not fail the run.
     value: ${{ steps.run-facade.outputs.cast-failed-count }}
+  cast-error-count:
+    description: Cast cases that could not be set up (Saphira's or the production's casting contract broke). They fail the run and are counted in failed-count.
+    value: ${{ steps.run-facade.outputs.cast-error-count }}
   results-directory:
     description: Where the result JSON files are, for later steps that read them.
     value: ${{ steps.names.outputs.results-directory }}
@@ -356,7 +359,11 @@ runs:
           echo "::notice::${timed_out_count}/${result_count} Saphira fanout cases timed out. Timeouts are reported but do not fail this check."
         fi
         if [ -n "$cast_failed_count" ] && [ "$cast_failed_count" != '0' ]; then
-          echo "::warning::${cast_failed_count}/${result_count} Saphira cast cases failed with an alternative Saphira swapped in. They are reported but do not fail this check."
+          echo "::warning::${cast_failed_count}/${result_count} Saphira cast cases failed in simulation with an alternative Saphira swapped in. They are reported but do not fail this check."
+        fi
+        cast_error_count="${{ steps.run-facade.outputs.cast-error-count }}"
+        if [ -n "$cast_error_count" ] && [ "$cast_error_count" != '0' ]; then
+          echo "::error::${cast_error_count}/${result_count} Saphira cast cases could not be set up: the cast broke before the simulation started. See each case's log for whether Saphira (restaging, installing a performer) or the production (its role parameters or ports) is at fault."
         fi
         if [ "$outcome" != 'success' ] && [ -z "$failed_count" ]; then
           echo "::error::Saphira facade run did not produce results (fanout crashed before reporting outputs)."

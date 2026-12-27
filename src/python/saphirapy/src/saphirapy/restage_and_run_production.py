@@ -18,7 +18,7 @@ from saphirapy.custom_metrics import (
     merge_metrics,
 )
 from saphirapy.productions.evaluators.registry import evaluators_for, metric_definitions
-from saphirapy.restaging import BromRestagingManager, force_watcher_in_ast
+from saphirapy.restaging import CAST_BUILT_FLAG, BromRestagingManager, force_watcher_in_ast
 from saphirapy.scenarios import validate_scenario
 from saphirapy.syntax_tree.cast_member_option import CastMemberOption
 from saphirapy.syntax_tree.role_argument_reference import RoleArgumentReference
@@ -314,6 +314,8 @@ def restage_and_run_one(
         result["cast_production_name"] = cast_production_name
     if actor_variant is not None:
         result["actor_variant"] = actor_variant["name"]
+        # Whether the script got past building its cast; see restaging.CAST_BUILT_FLAG
+        result["cast_built"] = bool(getattr(restaged_module, CAST_BUILT_FLAG, False))
     if scenario is not None:
         result["scenario"] = scenario
 

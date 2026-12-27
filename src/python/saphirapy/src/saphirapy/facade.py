@@ -25,6 +25,7 @@ from saphirapy.fanout import (
     resolve_fanout,
 )
 from saphirapy.github_actions_contracts import (
+    CAST_ERROR_STATUS,
     CAST_FAILED_STATUS,
     cast_case_status,
     build_cast_production_outputs,
@@ -189,7 +190,7 @@ def _run_case(case: dict[str, str], target_file: str, restaged_root: str, result
         case["cast-production-name"],
         _case_comparison_metadata(case),
     )
-    payload["status"] = cast_case_status(payload["status"], case)
+    payload["status"] = cast_case_status(payload["status"], case, payload.get("cast_built"))
     payload["case_id"] = case_id
     payload["fanout_source"] = case.get("source", "local")
     payload["fanout_request_id"] = request_id
@@ -570,6 +571,8 @@ def main() -> int:
         "cast-failed-count": str(
             sum(result["status"] == CAST_FAILED_STATUS for result in results)
         ),
+        # Cast errors (a cast that could not be set up) fail the run, and count in failed-count.
+        "cast-error-count": str(sum(result["status"] == CAST_ERROR_STATUS for result in results)),
     }
     for key, value in outputs.items():
         write_output(args.github_output or os.environ.get("GITHUB_OUTPUT"), key, value)
