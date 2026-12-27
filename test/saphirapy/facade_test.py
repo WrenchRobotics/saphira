@@ -205,7 +205,7 @@ class RunFanoutTest(unittest.TestCase):
         case = {**CASE, "case-id": "case-a"}
 
         def fake_run_case(case, _target_file, _restaged_root, _results_root, _timeout,
-                          _request_id, on_started, on_heartbeat):
+                          _request_id, on_started, on_heartbeat, _interpreter):
             on_started(case["case-id"])
             on_heartbeat(case["case-id"], 60)
             return {

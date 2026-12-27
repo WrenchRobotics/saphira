@@ -275,7 +275,7 @@ class CuratedPerformerTest(unittest.TestCase):
                 self.assertGreater(len(performer.sha256), 0)
                 for digest in performer.sha256:
                     self.assertRegex(digest, r"^[0-9a-f]{64}$")
-                line = performer.requirement_line()
+                line = performer.lock[0].requirement_line()
                 self.assertTrue(line.startswith(f"{performer.package}=={performer.version} "))
                 self.assertEqual(line.count("--hash=sha256:"), len(performer.sha256))
 

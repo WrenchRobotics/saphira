@@ -33,7 +33,12 @@ from saphirapy.github_actions_contracts import (
     fails_run,
     finalize_result_payload,
 )
-from saphirapy.performer_install import install_performers, performers_to_install
+from saphirapy.performer_install import (
+    PerformerEnvironmentError,
+    PerformerEnvironments,
+    performers_to_install,
+    prepare_performers,
+)
 from saphirapy.scenarios import scenario_subjects, validate_scenario, with_scenario_metadata
 
 # Case kinds beyond the baseline: productions are the related productions, casts the alternative
@@ -124,13 +129,14 @@ def _case_environment() -> dict[str, str]:
 def _run_case(case: dict[str, str], target_file: str, restaged_root: str, results_root: str,
               run_timeout_seconds: int, request_id: str | None = None,
               on_started: Callable[[str], None] | None = None,
-              on_heartbeat: Callable[[str, int], None] | None = None) -> dict[str, str]:
+              on_heartbeat: Callable[[str, int], None] | None = None,
+              interpreter: str | None = None) -> dict[str, str]:
     case_id = case["case-id"]
     result_path = (Path(results_root) / f"{case_id}.json").resolve()
     output_dir = (Path(restaged_root) / case_id).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
     command = [
-        sys.executable,
+        interpreter or sys.executable,
         "-m",
         "saphirapy.restage_and_run_production",
         "--target-file",
@@ -216,6 +222,19 @@ def _report_case_heartbeats(
 ) -> None:
     while not stop.wait(HEARTBEAT_INTERVAL_SECONDS):
         on_heartbeat(case_id, int(time.monotonic() - started))
+
+
+def _record_unavailable_performer(case: dict[str, str], results_root: Path, error: Exception,
+                                  request_id: str | None = None) -> dict[str, str]:
+    """Records a cast case whose performer has no environment, without running it: Saphira's own
+    Python might have another version of the package, which is not the one the case asks for."""
+    result = _record_worker_failure(case, results_root, error, request_id)
+    result_path = Path(result["result-json-path"])
+    payload = json.loads(result_path.read_text())
+    payload["status"] = cast_case_status(payload["status"], case)
+    payload["error"] = str(error)
+    result_path.write_text(json.dumps(payload, indent=2))
+    return {**result, "status": payload["status"], "stderr-tail": str(error)}
 
 
 def _record_worker_failure(case: dict[str, str], results_root: Path, error: Exception,
@@ -321,6 +340,7 @@ def run_fanout(
     max_workers: int | None,
     run_timeout_seconds: int,
     progress_mode: str = "auto",
+    environments: PerformerEnvironments | None = None,
 ) -> list[dict[str, str]]:
     results_root.mkdir(parents=True, exist_ok=True)
     restaged_root.mkdir(parents=True, exist_ok=True)
@@ -328,21 +348,32 @@ def run_fanout(
     worker_count = max(1, min(worker_count, max(1, len(resolution.cases))))
     completed: list[dict[str, str]] = []
     progress = ProgressReporter(len(resolution.cases), progress_mode)
+    environments = environments or PerformerEnvironments()
+
+    def run_case(case: dict[str, str]) -> dict[str, str]:
+        try:
+            interpreter = environments.interpreter_for(case)
+        except PerformerEnvironmentError as error:
+            return _record_unavailable_performer(
+                case, results_root, error, resolution.request_id
+            )
+        return _run_case(
+            case,
+            str(target_file.resolve()),
+            str(restaged_root),
+            str(results_root),
+            run_timeout_seconds,
+            resolution.request_id,
+            progress.started,
+            progress.heartbeat,
+            interpreter,
+        )
+
     try:
         # Cases wait on subprocesses; threads let them report through the shared progress reporter.
         with ThreadPoolExecutor(max_workers=worker_count) as pool:
             futures = {
-                pool.submit(
-                    _run_case,
-                    case,
-                    str(target_file.resolve()),
-                    str(restaged_root),
-                    str(results_root),
-                    run_timeout_seconds,
-                    resolution.request_id,
-                    progress.started,
-                    progress.heartbeat,
-                ): case
+                pool.submit(run_case, case): case
                 for case in resolution.cases
             }
             for future in as_completed(futures):
@@ -538,10 +569,11 @@ def main() -> int:
     )
     report_fanout_warnings(resolution.warnings, os.environ.get("GITHUB_STEP_SUMMARY"))
     report_plan_limits(resolution.exhausted_kinds)
-    install = install_performers(performers_to_install(resolution.cases))
-    for requirement in install.installed:
-        print(f"Installed {requirement} (hash-checked) for the cast cases that use it.")
-    report_fanout_warnings(install.warnings(), os.environ.get("GITHUB_STEP_SUMMARY"))
+    environments = prepare_performers(performers_to_install(resolution.cases))
+    for requirement in environments.interpreters:
+        action = "Reusing" if requirement in environments.reused else "Prepared"
+        print(f"{action} an isolated environment with {requirement} for the cast cases that use it.")
+    report_fanout_warnings(environments.warnings(), os.environ.get("GITHUB_STEP_SUMMARY"))
     results = run_fanout(
         target_file,
         resolution,
@@ -550,6 +582,7 @@ def main() -> int:
         args.max_concurrency,
         args.run_timeout_seconds,
         args.progress,
+        environments,
     )
     outputs = {
         "example-file": str(target_file),

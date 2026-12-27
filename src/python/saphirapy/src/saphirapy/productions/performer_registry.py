@@ -11,7 +11,11 @@ performer's name, never a package or a URL, and a name not in this list is refus
 
 To add a performer, add an entry with the package's exact version and the sha256 of
 every file PyPI serves for that version (wheel and sdist), from
-``https://pypi.org/pypi/<package>/<version>/json``.
+``https://pypi.org/pypi/<package>/<version>/json``. Lock whatever else it needs, its
+dependencies' dependencies included, in ``dependencies``, the same way. Leave out what
+Saphira's own dependencies already bring (brom_drake, Drake, numpy, ...): the performer
+uses Saphira's, and an entry that would replace one of Saphira's pins is refused. Each
+locked package needs a wheel. docs/security.md says how to update a lock.
 """
 
 from dataclasses import dataclass, field
@@ -40,6 +44,24 @@ LOADER_IMPORT = "from brom_drake.productions.roles.performers import load_perfor
 
 
 @dataclass(frozen=True)
+class LockedPackage:
+    """A package at an exact version, with the sha256 of every file PyPI serves for it."""
+
+    name: str
+    version: str
+    sha256: Tuple[str, ...]
+
+    @property
+    def requirement(self) -> str:
+        return f"{self.name}=={self.version}"
+
+    def requirement_line(self) -> str:
+        """A pip requirements line with hashes, for ``pip install --require-hashes``."""
+        hashes = " ".join(f"--hash=sha256:{digest}" for digest in self.sha256)
+        return f"{self.requirement} {hashes}"
+
+
+@dataclass(frozen=True)
 class CuratedPerformer:
     """
     One performer Saphira may cast.
@@ -58,6 +80,8 @@ class CuratedPerformer:
         come with the brom_drake that Saphira pins.
     sha256: tuple of str
         The hashes of every file PyPI serves for that version.
+    dependencies: tuple of LockedPackage
+        Everything else the package needs that Saphira's own dependencies do not bring.
     class_names: tuple of str
         Classes the performer is an instance of, to recognise it in a script.
     description: str
@@ -69,6 +93,7 @@ class CuratedPerformer:
     package: str
     version: Optional[str] = None
     sha256: Tuple[str, ...] = field(default_factory=tuple)
+    dependencies: Tuple[LockedPackage, ...] = field(default_factory=tuple)
     class_names: Tuple[str, ...] = field(default_factory=tuple)
     description: str = ""
 
@@ -81,12 +106,12 @@ class CuratedPerformer:
         """``package==version``, or None when it ships with brom_drake."""
         return f"{self.package}=={self.version}" if self.needs_install else None
 
-    def requirement_line(self) -> Optional[str]:
-        """A pip requirements line with hashes, for ``pip install --require-hashes``."""
+    @property
+    def lock(self) -> Tuple[LockedPackage, ...]:
+        """All that is installed for this performer. Empty when it ships with brom_drake."""
         if not self.needs_install:
-            return None
-        hashes = " ".join(f"--hash=sha256:{digest}" for digest in self.sha256)
-        return f"{self.requirement} {hashes}"
+            return ()
+        return (LockedPackage(self.package, self.version, self.sha256), *self.dependencies)
 
     def variable_name(self) -> str:
         return f"saphira_{self.name}"
