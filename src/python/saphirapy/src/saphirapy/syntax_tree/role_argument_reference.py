@@ -24,7 +24,11 @@ class RoleArgumentReference:
     #: Index among the call's positional arguments, if passed positionally
     positional_index: Optional[int]
     #: The class the performer is made from, when it can be read from the script
+    #: (never a function's name: a call to a factory that cannot be followed is None)
     performer_class: Optional[str]
+    #: True when the production's default performer plays the role: the argument is
+    #: missing or ``None``, or is a call to a script function that returns ``None``
+    uses_default: bool
     node: ast.Call
     node_path: NodePath
     #: Path of the statement that contains the call (new code goes before it)

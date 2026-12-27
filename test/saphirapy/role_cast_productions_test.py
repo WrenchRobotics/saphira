@@ -32,6 +32,10 @@ def swap_to_armour(production_name: str, directory: Path) -> Path:
     starter.write_text(get_production_info(production_name).starter_text())
     actors = find_alternative_actors_for_production(starter)
     tracker = next(a for a in actors if a["role"] == "JointTrajectoryTracker")
+    # Both starters cast the default tracker (through make_tracker), so it is not
+    # offered again as an alternative
+    names = [alt["name"] for alt in tracker["alternatives"]]
+    assert "inverse_dynamics" not in names, names
     armour = next(alt for alt in tracker["alternatives"] if alt["name"] == "armour")
     manager = BromRestagingManager(output_dir=directory)
     tree = ast.parse(starter.read_text())

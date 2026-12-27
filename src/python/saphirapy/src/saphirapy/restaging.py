@@ -386,31 +386,85 @@ class BromRestagingManager:
         return references
 
     def _role_reference(self, tree, node, node_path, production_var, role, parameter, argument, positional_index):
+        performer_class, uses_default = self._resolve_performer(tree, argument)
         return RoleArgumentReference(
             production_var=production_var,
             role=role,
             parameter=parameter,
             performer_expr=None if argument is None else ast.unparse(argument),
             positional_index=positional_index,
-            performer_class=self._class_of_expression(tree, argument),
+            performer_class=performer_class,
+            uses_default=uses_default,
             node=node,
             node_path=node_path,
             statement_path=self._enclosing_statement_path(tree, node_path),
         )
 
-    def _class_of_expression(self, tree: ast.AST, expression: Optional[ast.expr]) -> Optional[str]:
-        """The class an expression is built from: ``Cls(...)``, or a variable assigned one."""
-        if isinstance(expression, ast.Call):
-            func = expression.func
-            if isinstance(func, ast.Name):
-                return func.id
-            if isinstance(func, ast.Attribute):
-                return func.attr
+    def _resolve_performer(
+        self, tree: ast.AST, expression: Optional[ast.expr], depth: int = 0
+    ) -> Tuple[Optional[str], bool]:
+        """
+        **Description**
+
+        Reads, without running the script, what a performer argument builds.
+        Returns ``(class name, uses default)``:
+
+        - no argument, or ``None``: ``(None, True)``, the production's default;
+        - ``Cls(...)``: ``("Cls", False)``, when the name starts with a capital, as
+          class names do;
+        - ``f(...)`` for a function defined in the script: what its ``return``
+          statements build, when they all agree (all ``None``, or all the same
+          class);
+        - a variable: what its assignment builds;
+        - anything else, such as an imported factory: ``(None, False)``, unknown.
+          A function's name is never reported as a class.
+        """
+        if depth > 8:  # a chain of assignments or calls this long: give up
+            return None, False
+        if expression is None or (
+            isinstance(expression, ast.Constant) and expression.value is None
+        ):
+            return None, True
         if isinstance(expression, ast.Name):
             assignment, _ = self._find_variable_instantiation(tree, expression.id)
-            if assignment is not None:
-                return self._extract_class_name_from_instantiation(assignment)
+            if assignment is None:
+                return None, False
+            return self._resolve_performer(tree, assignment.value, depth + 1)
+        if not isinstance(expression, ast.Call):
+            return None, False
+        func = expression.func
+        name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else None
+        if name is None:
+            return None, False
+        if isinstance(func, ast.Name):
+            definition = self._find_function_definition(tree, name)
+            if definition is not None:
+                return self._resolve_returns(tree, definition, depth)
+        return (name, False) if name[:1].isupper() else (None, False)
+
+    def _find_function_definition(self, tree: ast.AST, name: str) -> Optional[ast.FunctionDef]:
+        """The script's top-level ``def name(...)``, if any."""
+        for statement in getattr(tree, "body", []):
+            if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)) and statement.name == name:
+                return statement
         return None
+
+    def _resolve_returns(self, tree, definition, depth) -> Tuple[Optional[str], bool]:
+        """What a function returns, when all of its ``return`` statements agree."""
+        returns, pending = [], list(definition.body)
+        while pending:  # its own returns, not those of functions defined inside it
+            node = pending.pop()
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
+                continue
+            if isinstance(node, ast.Return):
+                returns.append(node)
+            pending.extend(ast.iter_child_nodes(node))
+        if not returns:  # falls off the end: returns None
+            return None, True
+        results = {self._resolve_performer(tree, node.value, depth + 1) for node in returns}
+        if len(results) == 1:
+            return results.pop()
+        return None, False
 
     def _enclosing_statement_path(self, tree: ast.AST, node_path: NodePath) -> NodePath:
         """The path of the innermost statement (in a statement list) containing a node."""

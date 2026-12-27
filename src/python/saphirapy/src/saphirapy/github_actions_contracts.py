@@ -112,7 +112,7 @@ def find_alternative_actors_for_production(production_file: Path) -> list[dict[s
     for cast_call_index, target in enumerate(manager.find_cast_targets(parsed_tree)):
         if isinstance(target, RoleArgumentReference):
             current = curated_performer_for_class(
-                target.role, target.performer_class, target.performer_expr
+                target.role, target.performer_class, target.uses_default
             )
             current_name = current.name if current is not None else None
             actors.append(

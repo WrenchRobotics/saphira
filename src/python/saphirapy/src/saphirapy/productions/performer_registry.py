@@ -155,15 +155,16 @@ def get_curated_performer(name: str, role: Optional[str] = None) -> CuratedPerfo
 
 
 def curated_performer_for_class(
-    role: str, class_name: Optional[str], performer_expr: Optional[str] = None
+    role: str, class_name: Optional[str], uses_default: bool = False
 ) -> Optional[CuratedPerformer]:
     """
-    The curated performer a script casts for ``role``: the one whose class is
-    ``class_name``, or the production's default when the script gives no performer
-    (``performer_expr`` is missing or ``None``). None if it is not curated.
+    The curated performer a script casts for ``role``: the production's default
+    when ``uses_default`` (the script gives no performer, or one that is ``None``),
+    otherwise the one whose class is ``class_name``. None if it is not curated.
     """
-    if class_name is None and performer_expr in (None, "None") and role in DEFAULT_PERFORMERS:
-        return get_curated_performer(DEFAULT_PERFORMERS[role], role)
+    if uses_default:
+        default = DEFAULT_PERFORMERS.get(role)
+        return None if default is None else get_curated_performer(default, role)
     if class_name is None:
         return None
     for performer in performers_for_role(role):

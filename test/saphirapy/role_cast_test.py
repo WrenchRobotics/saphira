@@ -101,7 +101,60 @@ class RoleArgumentDetectionTest(unittest.TestCase):
         _, refs = self.find(source, FakeTrackingProduction)
         self.assertEqual(len(refs), 1)
         self.assertEqual(refs[0].positional_index, 0)
-        self.assertEqual(refs[0].performer_class, "make_tracker")
+        # make_tracker is not defined in this script, so what it builds is unknown;
+        # its name is not a class name
+        self.assertIsNone(refs[0].performer_class)
+        self.assertFalse(refs[0].uses_default)
+
+    def resolve(self, source):
+        _, refs = self.find(source, FakeTrackingProduction)
+        self.assertEqual(len(refs), 1)
+        return refs[0].performer_class, refs[0].uses_default
+
+    def test_script_function_returning_a_class_is_followed(self):
+        source = (
+            "def make_tracker(production):\n"
+            "    return InverseDynamicsTracker(production.station.controller_plant)\n"
+            "production.easy_cast_and_build(make_tracker(production))\n"
+        )
+        self.assertEqual(self.resolve(source), ("InverseDynamicsTracker", False))
+
+    def test_script_function_returning_none_means_the_default(self):
+        source = (
+            "def make_tracker(production):\n"
+            "    return None\n"
+            "production.easy_cast_and_build(tracker=make_tracker(production))\n"
+        )
+        self.assertEqual(self.resolve(source), (None, True))
+
+    def test_explicit_none_and_missing_argument_mean_the_default(self):
+        self.assertEqual(self.resolve("production.easy_cast_and_build(None)\n"), (None, True))
+        self.assertEqual(self.resolve("production.easy_cast_and_build()\n"), (None, True))
+
+    def test_variable_assigned_from_a_script_function_is_followed(self):
+        source = (
+            "def make_tracker(production):\n"
+            "    def helper():\n"
+            "        return 3\n"
+            "    return RobustTrackingArmController(plant)\n"
+            "tracker = make_tracker(production)\n"
+            "production.easy_cast_and_build(tracker=tracker)\n"
+        )
+        self.assertEqual(self.resolve(source), ("RobustTrackingArmController", False))
+
+    def test_unresolvable_performers_are_unknown(self):
+        cases = [
+            # returns that disagree
+            "def make_tracker(p, x):\n    if x:\n        return None\n    return Armour(p)\n"
+            "production.easy_cast_and_build(make_tracker(production, 1))\n",
+            # an imported factory
+            "production.easy_cast_and_build(create_performer(plant, arm))\n",
+            # a factory returned by another call
+            "production.easy_cast_and_build(load_performer_factory('R', 'armour')(plant, arm))\n",
+        ]
+        for source in cases:
+            with self.subTest(source=source):
+                self.assertEqual(self.resolve(source), (None, False))
 
     def test_offline_planner_parameter_is_not_a_role_argument(self):
         source = "production.easy_cast_and_build(rrt.plan)\n"
@@ -196,8 +249,11 @@ class CuratedPerformerTest(unittest.TestCase):
         role = "JointTrajectoryTracker"
         self.assertEqual(curated_performer_for_class(role, "InverseDynamicsTracker").name, "inverse_dynamics")
         self.assertEqual(curated_performer_for_class(role, "RobustTrackingArmController").name, "armour")
-        self.assertEqual(curated_performer_for_class(role, None, None).name, "inverse_dynamics")
-        self.assertIsNone(curated_performer_for_class(role, "make_tracker", "make_tracker(production)"))
+        self.assertEqual(
+            curated_performer_for_class(role, None, uses_default=True).name, "inverse_dynamics"
+        )
+        self.assertIsNone(curated_performer_for_class(role, None))
+        self.assertIsNone(curated_performer_for_class(role, "SomeOtherTracker"))
 
 
 class ActorListingTest(unittest.TestCase):
