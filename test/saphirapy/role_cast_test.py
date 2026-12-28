@@ -43,6 +43,24 @@ class FakeTrackingProduction:
         pass
 
 
+class FakeFillRoleProduction:
+    """A production configured with fill_role calls before it is built."""
+
+    def __init__(self, fail_in=None):
+        self.fail_in = fail_in
+        self.fill_count = 0
+
+    def fill_role(self, role, performer):
+        self.fill_count += 1
+        if self.fail_in == f"fill{self.fill_count}":
+            raise RuntimeError("could not fill role")
+
+    def easy_cast_and_build(self, planner=None, tracker=None, with_watcher=False):
+        if self.fail_in == "build":
+            raise RuntimeError("could not build cast")
+        return object()
+
+
 class FakeOfflineProduction:
     """Stands in for CornellTech1: its planner is an offline planning function."""
 
@@ -53,12 +71,15 @@ class FakeOfflineProduction:
 ROLES = {
     "FakeOnlineProduction": ["OnlineMotionPlanner", "JointTrajectoryTracker"],
     "FakeTrackingProduction": ["JointTrajectoryTracker"],
+    "FakeFillRoleProduction": ["OnlineMotionPlanner", "JointTrajectoryTracker"],
     "FakeOfflineProduction": ["OfflineMotionPlanner"],
 }
 
 
-def fake_role_names(production_class):
-    return ROLES.get(production_class.__name__, [])
+def fake_role_parameters(production_class):
+    """What brom_drake older than 1.3.3 gives: the naming convention, for the listed roles."""
+    roles = ROLES.get(production_class.__name__, [])
+    return {parameter: role for parameter, role in ROLE_PARAMETERS.items() if role in roles}
 
 
 SCRIPT = '''
@@ -78,7 +99,7 @@ def main():
 class RoleArgumentDetectionTest(unittest.TestCase):
     def setUp(self):
         self.manager = BromRestagingManager(output_dir=Path("unused"))
-        patcher = patch.object(restaging_module, "production_role_names", fake_role_names)
+        patcher = patch.object(restaging_module, "production_role_parameters", fake_role_parameters)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -176,7 +197,7 @@ class RoleArgumentDetectionTest(unittest.TestCase):
 class RoleArgumentReplacementTest(unittest.TestCase):
     def setUp(self):
         self.manager = BromRestagingManager(output_dir=Path("unused"))
-        patcher = patch.object(restaging_module, "production_role_names", fake_role_names)
+        patcher = patch.object(restaging_module, "production_role_parameters", fake_role_parameters)
         patcher.start()
         self.addCleanup(patcher.stop)
         self.armour = get_curated_performer("armour").to_option("production")
@@ -216,6 +237,123 @@ class RoleArgumentReplacementTest(unittest.TestCase):
         compile(out, "<swapped>", "exec")
 
 
+class CastBuiltMarkerTest(unittest.TestCase):
+    """The restaged script records whether it got past building its cast."""
+
+    SOURCE = (
+        "def main(production, fail_in='nothing'):\n"
+        "    if fail_in == 'setup':\n"
+        "        raise RuntimeError('could not build the performer')\n"
+        "    diagram = production.easy_cast_and_build(tracker=None)\n"
+        "    if fail_in == 'simulation':\n"
+        "        raise RuntimeError('diverged')\n"
+        "    return diagram\n"
+    )
+
+    def setUp(self):
+        self.manager = BromRestagingManager(output_dir=Path("unused"))
+        patcher = patch.object(restaging_module, "production_role_parameters", fake_role_parameters)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def run_swapped(self, fail_in):
+        tree = ast.parse(self.SOURCE)
+        (target,) = self.manager.find_role_arguments(tree, {"production": FakeTrackingProduction})
+        option = get_curated_performer("armour").to_option("production")
+        option.instantiation_code = "saphira_armour = object()"
+        swapped = ast.unparse(self.manager.replace_cast_target_in_ast(tree, target, option))
+        namespace = {}
+        exec(compile(swapped, "<swapped>", "exec"), namespace)
+        try:
+            namespace["main"](FakeTrackingProduction(), fail_in)
+        except RuntimeError:
+            pass
+        return swapped, namespace.get(restaging_module.CAST_BUILT_FLAG, False)
+
+    def run_fill_role_swapped(self, fail_in):
+        source = (
+            "def main(production):\n"
+            "    production.fill_role(kJointTrajectoryTracker, OldTracker())\n"
+            "    production.fill_role(kOnlineMotionPlanner, OldPlanner())\n"
+            "    diagram = production.easy_cast_and_build()\n"
+            "    if production.fail_in == 'simulation':\n"
+            "        raise RuntimeError('diverged')\n"
+            "    return diagram\n"
+        )
+        tree = ast.parse(source)
+        targets = self.manager.find_role_arguments(
+            tree, {"production": FakeFillRoleProduction}
+        )
+        target = next(ref for ref in targets if ref.parameter == "fill_role")
+        option = get_curated_performer("armour").to_option("production")
+        option.instantiation_code = "saphira_armour = object()"
+        option.import_statements = []
+        swapped = ast.unparse(self.manager.replace_cast_target_in_ast(tree, target, option))
+        namespace = {
+            "kJointTrajectoryTracker": "tracker",
+            "kOnlineMotionPlanner": "planner",
+            "OldTracker": lambda: object(),
+            "OldPlanner": lambda: object(),
+        }
+        exec(compile(swapped, "<swapped>", "exec"), namespace)
+        try:
+            namespace["main"](FakeFillRoleProduction(fail_in))
+        except RuntimeError:
+            pass
+        return swapped, namespace.get(restaging_module.CAST_BUILT_FLAG, False)
+
+    def test_the_flag_is_set_right_after_the_cast_is_built(self):
+        swapped, built = self.run_swapped("nothing")
+        self.assertTrue(built)
+        self.assertLess(swapped.index("easy_cast_and_build("), swapped.index(restaging_module.CAST_BUILT_FLAG))
+
+    def test_a_failure_before_the_cast_is_built_leaves_the_flag_unset(self):
+        self.assertFalse(self.run_swapped("setup")[1])
+
+    def test_a_failure_in_simulation_comes_after_the_flag(self):
+        self.assertTrue(self.run_swapped("simulation")[1])
+
+    def test_fill_role_cast_is_marked_only_after_all_fills_and_build_succeed(self):
+        swapped, built = self.run_fill_role_swapped("simulation")
+        self.assertTrue(built)
+        self.assertGreater(
+            swapped.index(restaging_module.CAST_BUILT_FLAG),
+            swapped.index("easy_cast_and_build("),
+        )
+
+    def test_a_failed_fill_or_build_leaves_the_marker_unset(self):
+        for failure in ("fill1", "fill2", "build"):
+            with self.subTest(failure=failure):
+                self.assertFalse(self.run_fill_role_swapped(failure)[1])
+
+    def test_ambiguous_role_fill_order_is_not_marked_as_built(self):
+        sources = (
+            "def main(production):\n"
+            "    if condition:\n"
+            "        production.fill_role(kJointTrajectoryTracker, OldTracker())\n"
+            "    diagram = production.easy_cast_and_build()\n",
+            "def main(production):\n"
+            "    diagram = production.easy_cast_and_build()\n"
+            "    production.fill_role(kJointTrajectoryTracker, OldTracker())\n",
+            "def main(production):\n"
+            "    production.fill_role(kJointTrajectoryTracker, OldTracker())\n"
+            "    first = production.easy_cast_and_build()\n"
+            "    second = production.easy_cast_and_build()\n",
+        )
+        for source in sources:
+            with self.subTest(source=source):
+                tree = ast.parse(source)
+                target = next(
+                    ref
+                    for ref in self.manager.find_role_arguments(
+                        tree, {"production": FakeFillRoleProduction}
+                    )
+                    if ref.parameter == "fill_role"
+                )
+                marked = self.manager.mark_cast_built(tree, target)
+                self.assertNotIn(restaging_module.CAST_BUILT_FLAG, ast.unparse(marked))
+
+
 class CuratedPerformerTest(unittest.TestCase):
     def test_every_entry_is_pinned_and_hashed_or_ships_with_brom_drake(self):
         for performer in CURATED_PERFORMERS:
@@ -228,7 +366,7 @@ class CuratedPerformerTest(unittest.TestCase):
                 self.assertGreater(len(performer.sha256), 0)
                 for digest in performer.sha256:
                     self.assertRegex(digest, r"^[0-9a-f]{64}$")
-                line = performer.requirement_line()
+                line = performer.lock[0].requirement_line()
                 self.assertTrue(line.startswith(f"{performer.package}=={performer.version} "))
                 self.assertEqual(line.count("--hash=sha256:"), len(performer.sha256))
 
@@ -256,9 +394,58 @@ class CuratedPerformerTest(unittest.TestCase):
         self.assertIsNone(curated_performer_for_class(role, "SomeOtherTracker"))
 
 
+class RoleParametersTest(unittest.TestCase):
+    """Which argument fills which role: declared by brom_drake 1.3.3, guessed before it."""
+
+    def test_declared_role_parameters_are_read_from_the_catalog(self):
+        from brom_drake.productions.catalog import list_productions
+
+        names = {info.name for info in list_productions()}
+        if "CornellTech2" not in names:
+            self.skipTest("needs brom_drake 1.3.3 or newer")
+        from brom_drake.productions.all import CircleCalibration1, CornellTech2, ShelfPlanning1
+
+        self.assertEqual(
+            restaging_module.production_role_parameters(CornellTech2),
+            {"planner": "OnlineMotionPlanner", "tracker": "JointTrajectoryTracker"},
+        )
+        self.assertEqual(
+            restaging_module.production_role_parameters(CircleCalibration1),
+            {"tracker": "JointTrajectoryTracker"},
+        )
+        self.assertEqual(restaging_module.production_role_parameters(ShelfPlanning1), {})
+
+    def test_a_declared_parameter_with_any_name_is_found(self):
+        class ControllerProduction:
+            def easy_cast_and_build(self, controller=None, with_watcher=False):
+                pass
+
+        declared = {"controller": "JointTrajectoryTracker"}
+        manager = BromRestagingManager(output_dir=Path("unused"))
+        tree = ast.parse("production.easy_cast_and_build(controller=Armour(plant))\n")
+        with patch.object(restaging_module, "production_role_parameters", lambda cls: declared):
+            refs = manager.find_role_arguments(tree, {"production": ControllerProduction})
+        self.assertEqual([(r.parameter, r.role) for r in refs], [("controller", "JointTrajectoryTracker")])
+
+    def test_older_brom_drake_falls_back_to_the_naming_convention(self):
+        class OldInfo:  # a catalog entry without role_parameters
+            role_names = ["JointTrajectoryTracker"]
+
+        with patch(
+            "brom_drake.productions.catalog.get_production_info", lambda name: OldInfo()
+        ):
+            self.assertEqual(
+                restaging_module.production_role_parameters(FakeTrackingProduction),
+                {"tracker": "JointTrajectoryTracker"},
+            )
+
+    def test_a_production_outside_the_catalog_has_no_role_parameters(self):
+        self.assertEqual(restaging_module.production_role_parameters(FakeOnlineProduction), {})
+
+
 class ActorListingTest(unittest.TestCase):
     def setUp(self):
-        patcher = patch.object(restaging_module, "production_role_names", fake_role_names)
+        patcher = patch.object(restaging_module, "production_role_parameters", fake_role_parameters)
         patcher.start()
         self.addCleanup(patcher.stop)
         finder = patch.object(

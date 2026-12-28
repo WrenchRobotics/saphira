@@ -2,13 +2,17 @@
 
 ## Case outcomes and timeouts
 
-Each case ends with one of three statuses:
+Each case ends with one of five statuses:
 
 - `passed`: the case exited with code 0.
 - `timed-out`: the case ran past `run-timeout-seconds` (900 by default) and exited with code 124. This usually means the algorithm is too expensive for the task, not that Saphira broke, so it is a simulation outcome rather than a failure: it is reported but does not fail the run.
-- `failed`: any other exit code, or a worker that crashed.
+- `cast-failed`: a cast case, that is, a run with an alternative actor or performer that Saphira swapped in (another planner, or ARMOUR's tracker in place of yours), failed after its cast was built: in simulation. The alternative failing says something about the alternative, not about your pull request, so it is reported but does not fail the run.
+- `cast-error`: a cast case failed before its cast was built: restaging the script, installing the performer's package (its cases then do not run at all), building the performer, or `easy_cast_and_build`. Swapping an alternative in should always work, so this means Saphira's casting broke, or your production does not keep its role contract (for example, a parameter in `role_parameters` that does not take the performer, or a performer whose ports do not fit the role). It fails the run.
+- `failed`: any other exit code, or a worker that crashed. Your own cast still fails the run when it fails.
 
-The `failed-count` output counts only `failed` cases, and the action fails when it is not zero. The `timed-out-count` output counts `timed-out` cases, which also appear in the job summary table and totals (`Totals: 3 passed, 1 timed out, 0 failed`) and as a notice on the run. The job passes or fails on the results themselves, whatever the report mode.
+Saphira tells the two cast outcomes apart with a marker: when it can identify a unique build call after all `fill_role` calls in the same sequential block, the restaged script sets a flag after that build returns. The case's result file records it as `cast_built`. If the build or role-fill order is ambiguous, Saphira leaves the marker unset and classifies a failure conservatively as `cast-error`.
+
+The `failed-count` output counts `failed` and `cast-error` cases, and the action fails when it is not zero. The `timed-out-count`, `cast-failed-count` and `cast-error-count` outputs count those statuses, which also appear in the job summary table and totals (`Totals: 3 passed, 1 timed out, 1 cast failed, 1 failed (including 1 cast error)`) and as a notice, warning or error on the run. The job passes or fails on the results themselves, whatever the report mode.
 
 ## Result files
 

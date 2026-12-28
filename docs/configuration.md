@@ -25,8 +25,10 @@ The `saphira-run` action is the single entry point to Saphira. It detects the pr
 | `report-status` | `posted`, `fallback`, `skipped`, or `failed`. |
 | `report-url` | The run's report page on the Wrench website or, where the API does not link one, the app's PR comment or Check. |
 | `result-count` | How many cases ran. |
-| `failed-count` | Cases that failed. The action fails when this is not zero. |
+| `failed-count` | Cases that failed, including cast errors. The action fails when this is not zero. |
 | `timed-out-count` | Cases that timed out. They are reported but do not fail the run. |
+| `cast-failed-count` | Cast cases (an alternative Saphira swapped in) that failed in simulation. They are reported but do not fail the run. |
+| `cast-error-count` | Cast cases that could not be set up. They fail the run, and are counted in `failed-count` too. |
 | `detected-parent` | The production family Saphira detected. |
 | `fanout-source` | The fanout source that was used. |
 | `remote-status` | Whether remote fanout was available. |
@@ -42,7 +44,7 @@ The `saphira-run` action is the single entry point to Saphira. It detects the pr
 Every run includes the baseline: your production as written. `vary` adds more cases:
 
 - `productions` runs related productions (other scenes) with your current cast.
-- `casts` runs your production with each alternative actor, such as a different motion planner. For a production with roles, such as CircleCalibration1 or CornellTech2, it also swaps the performer you give for a role (for example `tracker=`) with each performer Saphira lists for that role, such as ARMOUR's tracker.
+- `casts` runs your production with each alternative actor, such as a different motion planner. For a production with roles, such as CircleCalibration1 or CornellTech2, it also swaps the performer you give for a role (for example `tracker=`) with each performer Saphira lists for that role, such as ARMOUR's tracker. A performer that comes in its own package is installed only when one of the run's cases needs it, in an [isolated environment](security.md#performer-environments) that your baseline does not use.
 - `start-state` runs your production from other initial states of the robot and scene, such as a different starting configuration, a moved shelf or a taller table. Only the Wrench API provides these cases; see [Start-state cases](#start-state-cases).
 
 ```yaml

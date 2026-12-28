@@ -3,7 +3,9 @@ import unittest
 from brom_drake.productions.all import (
     ChemLab1,
     ChemLab2,
+    CircleCalibration1,
     CornellTech1,
+    CornellTech2,
     GraspSelection1,
     KinematicMotionPlanningProduction,
     OfflineDynamicMotionPlanningProduction,
@@ -31,13 +33,22 @@ class TestRelatedProductions(unittest.TestCase):
         )
 
     def test_the_standalone_productions_have_no_related_productions(self):
-        self.assertEqual(STANDALONE_PRODUCTIONS, [GraspSelection1, WarehouseLogistics1])
+        self.assertEqual(
+            STANDALONE_PRODUCTIONS,
+            [GraspSelection1, WarehouseLogistics1, CircleCalibration1, CornellTech2],
+        )
         for production in STANDALONE_PRODUCTIONS:
             with self.subTest(production=production.__name__):
                 self.assertIn(production, ALL_SUPPORTED_PRODUCTIONS)
                 self.assertEqual(related_production_names(production), [])
 
-    def test_the_supported_set_is_the_six_productions(self):
+    def test_cornell_tech2_is_not_swapped_with_its_parent_class_relatives(self):
+        # CornellTech2 subclasses CornellTech1, but takes performers, not a planning function
+        self.assertTrue(issubclass(CornellTech2, OfflineDynamicMotionPlanningProduction))
+        self.assertEqual(related_production_names(CornellTech2), [])
+        self.assertNotIn(CornellTech2, RELATED_PRODUCTIONS[OfflineDynamicMotionPlanningProduction])
+
+    def test_the_supported_set_is_the_eight_productions(self):
         self.assertEqual(
             {prod.__name__ for prod in ALL_SUPPORTED_PRODUCTIONS},
             {
@@ -47,6 +58,8 @@ class TestRelatedProductions(unittest.TestCase):
                 "CornellTech1",
                 "GraspSelection1",
                 "WarehouseLogistics1",
+                "CircleCalibration1",
+                "CornellTech2",
             },
         )
 
