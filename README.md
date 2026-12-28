@@ -10,7 +10,7 @@ You need:
 
 - A GitHub repository where you can add workflows and Actions secrets.
 - A Python script in that repository that builds and simulates a [supported brom_drake production](docs/SupportedProductions.md). [`src/examples/motion_planning1/chem.py`](src/examples/motion_planning1/chem.py) is a working example.
-- A script that works on Python 3.14 with brom_drake 1.3.3. Saphira installs both for you when it runs: each Saphira release runs one exact brom_drake version, so install the same one locally (`pip install brom_drake==1.3.3`). If your workflow installs a different version, the run warns you and names the Saphira release that pins yours.
+- A script that works on Python 3.14 with brom_drake 1.3.4. Saphira installs both for you when it runs: each Saphira release runs one exact brom_drake version, so install the same one locally (`pip install brom_drake==1.3.4`). If your workflow installs a different version, the run warns you and names the Saphira release that pins yours.
 
 Saphira is in alpha and free to start. Every account begins on the free plan, which allows 30 fanout calls a month for each kind of corner case (productions, casts and start-state). When a kind's limit is used up, your runs still pass or fail on their own results, and Saphira says which kind was left out and when the limit resets.
 

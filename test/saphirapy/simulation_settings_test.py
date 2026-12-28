@@ -133,6 +133,37 @@ class ResolveTest(unittest.TestCase):
         )
 
 
+class BromDrakeProductionsTest(unittest.TestCase):
+    """With brom_drake 1.3.4: the real productions' time_step fields and suggestions."""
+
+    def setUp(self):
+        from brom_drake.productions.all import CornellTech2
+
+        if not simulation_field_names(CornellTech2):
+            self.skipTest("needs brom_drake 1.3.4 or newer")
+        self.CornellTech2 = CornellTech2
+
+    def test_cornell_tech2_runs_at_1_ms_and_armour_at_its_curated_limit(self):
+        values, report = resolve_simulation_settings(self.CornellTech2, None, None, call("P()"))
+        self.assertEqual(values, {"time_step": 1e-3})
+        self.assertEqual(report["time_step"]["reason"], "suggested for the Kinova Gen3")
+
+        values, report = resolve_simulation_settings(self.CornellTech2, None, ARMOUR, call("P()"))
+        self.assertEqual(values, {"time_step": 2.5e-4})
+        self.assertIn("armour", report["time_step"]["reason"])
+
+    def test_circle_calibration_keeps_1_ms_with_armour(self):
+        from brom_drake.productions.all import CircleCalibration1
+
+        values, report = resolve_simulation_settings(CircleCalibration1, None, ARMOUR, None)
+        self.assertEqual(values, {"time_step": 1e-3})
+        self.assertEqual(report["time_step"]["reason"], "suggested for the Trossen WidowX AI")
+
+    def test_start_state_cases_may_not_set_the_time_step(self):
+        with self.assertRaisesRegex(ScenarioUnavailable, "time_step"):
+            scenarios_module.validate_start_state_scenario("CornellTech2", {"time_step": 5e-4})
+
+
 class StartStateTest(unittest.TestCase):
     def setUp(self):
         patcher = patch.object(scenarios_module, "production_scenario", lambda name: FakeScenario)
