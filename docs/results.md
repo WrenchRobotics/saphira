@@ -10,7 +10,7 @@ Each case ends with one of five statuses:
 - `cast-error`: a cast case failed before its cast was built: restaging the script, installing the performer's package (its cases then do not run at all), building the performer, or `easy_cast_and_build`. Swapping an alternative in should always work, so this means Saphira's casting broke, or your production does not keep its role contract (for example, a parameter in `role_parameters` that does not take the performer, or a performer whose ports do not fit the role). It fails the run.
 - `failed`: any other exit code, or a worker that crashed. Your own cast still fails the run when it fails.
 
-Saphira tells the two cast outcomes apart with a marker: the restaged script sets a flag right after the statement that builds its cast, and the case's result file records it as `cast_built`.
+Saphira tells the two cast outcomes apart with a marker: when it can identify a unique build call after all `fill_role` calls in the same sequential block, the restaged script sets a flag after that build returns. The case's result file records it as `cast_built`. If the build or role-fill order is ambiguous, Saphira leaves the marker unset and classifies a failure conservatively as `cast-error`.
 
 The `failed-count` output counts `failed` and `cast-error` cases, and the action fails when it is not zero. The `timed-out-count`, `cast-failed-count` and `cast-error-count` outputs count those statuses, which also appear in the job summary table and totals (`Totals: 3 passed, 1 timed out, 1 cast failed, 1 failed (including 1 cast error)`) and as a notice, warning or error on the run. The job passes or fails on the results themselves, whatever the report mode.
 

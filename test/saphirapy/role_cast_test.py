@@ -43,6 +43,24 @@ class FakeTrackingProduction:
         pass
 
 
+class FakeFillRoleProduction:
+    """A production configured with fill_role calls before it is built."""
+
+    def __init__(self, fail_in=None):
+        self.fail_in = fail_in
+        self.fill_count = 0
+
+    def fill_role(self, role, performer):
+        self.fill_count += 1
+        if self.fail_in == f"fill{self.fill_count}":
+            raise RuntimeError("could not fill role")
+
+    def easy_cast_and_build(self, planner=None, tracker=None, with_watcher=False):
+        if self.fail_in == "build":
+            raise RuntimeError("could not build cast")
+        return object()
+
+
 class FakeOfflineProduction:
     """Stands in for CornellTech1: its planner is an offline planning function."""
 
@@ -53,6 +71,7 @@ class FakeOfflineProduction:
 ROLES = {
     "FakeOnlineProduction": ["OnlineMotionPlanner", "JointTrajectoryTracker"],
     "FakeTrackingProduction": ["JointTrajectoryTracker"],
+    "FakeFillRoleProduction": ["OnlineMotionPlanner", "JointTrajectoryTracker"],
     "FakeOfflineProduction": ["OfflineMotionPlanner"],
 }
 
@@ -251,6 +270,38 @@ class CastBuiltMarkerTest(unittest.TestCase):
             pass
         return swapped, namespace.get(restaging_module.CAST_BUILT_FLAG, False)
 
+    def run_fill_role_swapped(self, fail_in):
+        source = (
+            "def main(production):\n"
+            "    production.fill_role(kJointTrajectoryTracker, OldTracker())\n"
+            "    production.fill_role(kOnlineMotionPlanner, OldPlanner())\n"
+            "    diagram = production.easy_cast_and_build()\n"
+            "    if production.fail_in == 'simulation':\n"
+            "        raise RuntimeError('diverged')\n"
+            "    return diagram\n"
+        )
+        tree = ast.parse(source)
+        targets = self.manager.find_role_arguments(
+            tree, {"production": FakeFillRoleProduction}
+        )
+        target = next(ref for ref in targets if ref.parameter == "fill_role")
+        option = get_curated_performer("armour").to_option("production")
+        option.instantiation_code = "saphira_armour = object()"
+        option.import_statements = []
+        swapped = ast.unparse(self.manager.replace_cast_target_in_ast(tree, target, option))
+        namespace = {
+            "kJointTrajectoryTracker": "tracker",
+            "kOnlineMotionPlanner": "planner",
+            "OldTracker": lambda: object(),
+            "OldPlanner": lambda: object(),
+        }
+        exec(compile(swapped, "<swapped>", "exec"), namespace)
+        try:
+            namespace["main"](FakeFillRoleProduction(fail_in))
+        except RuntimeError:
+            pass
+        return swapped, namespace.get(restaging_module.CAST_BUILT_FLAG, False)
+
     def test_the_flag_is_set_right_after_the_cast_is_built(self):
         swapped, built = self.run_swapped("nothing")
         self.assertTrue(built)
@@ -261,6 +312,46 @@ class CastBuiltMarkerTest(unittest.TestCase):
 
     def test_a_failure_in_simulation_comes_after_the_flag(self):
         self.assertTrue(self.run_swapped("simulation")[1])
+
+    def test_fill_role_cast_is_marked_only_after_all_fills_and_build_succeed(self):
+        swapped, built = self.run_fill_role_swapped("simulation")
+        self.assertTrue(built)
+        self.assertGreater(
+            swapped.index(restaging_module.CAST_BUILT_FLAG),
+            swapped.index("easy_cast_and_build("),
+        )
+
+    def test_a_failed_fill_or_build_leaves_the_marker_unset(self):
+        for failure in ("fill1", "fill2", "build"):
+            with self.subTest(failure=failure):
+                self.assertFalse(self.run_fill_role_swapped(failure)[1])
+
+    def test_ambiguous_role_fill_order_is_not_marked_as_built(self):
+        sources = (
+            "def main(production):\n"
+            "    if condition:\n"
+            "        production.fill_role(kJointTrajectoryTracker, OldTracker())\n"
+            "    diagram = production.easy_cast_and_build()\n",
+            "def main(production):\n"
+            "    diagram = production.easy_cast_and_build()\n"
+            "    production.fill_role(kJointTrajectoryTracker, OldTracker())\n",
+            "def main(production):\n"
+            "    production.fill_role(kJointTrajectoryTracker, OldTracker())\n"
+            "    first = production.easy_cast_and_build()\n"
+            "    second = production.easy_cast_and_build()\n",
+        )
+        for source in sources:
+            with self.subTest(source=source):
+                tree = ast.parse(source)
+                target = next(
+                    ref
+                    for ref in self.manager.find_role_arguments(
+                        tree, {"production": FakeFillRoleProduction}
+                    )
+                    if ref.parameter == "fill_role"
+                )
+                marked = self.manager.mark_cast_built(tree, target)
+                self.assertNotIn(restaging_module.CAST_BUILT_FLAG, ast.unparse(marked))
 
 
 class CuratedPerformerTest(unittest.TestCase):

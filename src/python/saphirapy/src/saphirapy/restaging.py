@@ -33,7 +33,7 @@ from .syntax_tree.role_argument_reference import RoleArgumentReference
 
 CastTarget = CastCallReference | RoleArgumentReference
 
-#: A module-level flag that a restaged script sets right after the call that builds its cast.
+#: A module-level flag that a restaged script sets after its production's build call returns.
 #: A cast case that fails before setting it could not even be set up (a "cast error"); one that
 #: fails after it was set up and then failed in simulation.
 CAST_BUILT_FLAG = "__saphira_cast_built__"
@@ -547,28 +547,57 @@ class BromRestagingManager:
     ) -> ast.AST:
         """
         Swaps one cast target (from ``find_cast_targets``) for ``new_cast_option``, and marks
-        the point where the cast is built: right after the statement with the call, the
-        restaged script sets ``CAST_BUILT_FLAG``.
+        completion after the unique production build call, if all role fills are in the same
+        sequential block before it.
         """
-        # Marked first, on the original tree: the flag goes after the call's statement, so the
-        # target's paths (the call and everything before it) still resolve.
+        # Marked first, on the original tree, so the target's paths still resolve.
         marked = self.mark_cast_built(tree, target)
         if isinstance(target, RoleArgumentReference):
             return self.replace_role_argument_in_ast(marked, target, new_cast_option)
         return self.replace_cast_member_in_ast(marked, target, new_cast_option)
 
     def mark_cast_built(self, tree: ast.AST, target: CastTarget) -> ast.AST:
-        """A copy of ``tree`` that sets ``CAST_BUILT_FLAG`` after the target's call statement."""
+        """Mark completion after a uniquely identified production build, when its order is clear."""
         out = deepcopy(tree)
-        statement_path = (
-            target.statement_path
-            if isinstance(target, RoleArgumentReference)
-            else self._enclosing_statement_path(out, target.node_path)
-        )
+        statement_path = self._cast_completion_statement_path(tree, target)
+        if statement_path is None:
+            return ast.fix_missing_locations(out)
         statement = self._node_at_path(out, statement_path)
         marker = ast.parse(f"globals()[{CAST_BUILT_FLAG!r}] = True").body
         self._replace_statement_at_path(out, statement_path, [statement, *marker])
         return ast.fix_missing_locations(out)
+
+    def _cast_completion_statement_path(
+        self, tree: ast.AST, target: CastTarget
+    ) -> Optional[NodePath]:
+        """Find a build call that follows every role fill in the same sequential block."""
+        builds = []
+        fills = []
+        for node, node_path in self._iter_nodes_with_paths(tree):
+            if not (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == target.production_var
+            ):
+                continue
+            if node.func.attr == "easy_cast_and_build":
+                builds.append(self._enclosing_statement_path(tree, node_path))
+            elif node.func.attr == "fill_role":
+                fills.append(self._enclosing_statement_path(tree, node_path))
+
+        if len(builds) != 1:
+            return None
+
+        build_path = builds[0]
+        build_index = build_path[-1][1]
+        if build_index is None:
+            return None
+        for fill_path in fills:
+            fill_index = fill_path[-1][1]
+            if fill_path[:-1] != build_path[:-1] or fill_index is None or fill_index >= build_index:
+                return None
+        return build_path
 
     def _parse_code_to_ast(self, code_snippet: str) -> List[ast.stmt]:
         """Parse an instantiation snippet into one or more statements."""
