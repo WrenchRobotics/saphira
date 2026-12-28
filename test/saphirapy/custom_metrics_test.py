@@ -189,6 +189,18 @@ class MergeMetricsTest(unittest.TestCase):
         self.assertEqual(len(warnings), 1)
         self.assertIn("replaces Saphira's built-in metric", warnings[0])
 
+    def test_a_custom_value_equal_to_the_builtin_one_does_not_warn(self):
+        # brom_drake's starters report the production's own metrics, which the built-in
+        # evaluator reports too
+        values, _, warnings = merge_metrics(
+            {"Final Configuration Error": 0.1},
+            self.BUILTIN_DEFINITIONS,
+            CustomMetrics(values={"Final Configuration Error": 0.1}),
+        )
+
+        self.assertEqual(values, {"Final Configuration Error": 0.1})
+        self.assertEqual(warnings, [])
+
     def test_a_custom_definition_can_refine_a_builtin_metric(self):
         values, definitions, warnings = merge_metrics(
             {"Final Configuration Error": 0.1},
