@@ -19,7 +19,7 @@ locked package needs a wheel. docs/security.md says how to update a lock.
 """
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Mapping, Optional, Tuple
 
 from ..syntax_tree.cast_member_option import CastMemberOption
 
@@ -86,6 +86,11 @@ class CuratedPerformer:
         Classes the performer is an instance of, to recognise it in a script.
     description: str
         One line for reports.
+    max_time_steps: dict
+        The largest plant time step (s) this performer keeps its guarantees at, by production
+        name, as the performer's package states it. Saphira runs the performer's cases at no more
+        than this, whatever the production suggests (see ``simulation_settings``); brom_drake knows
+        only its own performers, so this lives here, with the pinned version it was checked for.
     """
 
     name: str
@@ -96,6 +101,7 @@ class CuratedPerformer:
     dependencies: Tuple[LockedPackage, ...] = field(default_factory=tuple)
     class_names: Tuple[str, ...] = field(default_factory=tuple)
     description: str = ""
+    max_time_steps: Mapping[str, float] = field(default_factory=dict)
 
     @property
     def needs_install(self) -> bool:
@@ -160,6 +166,10 @@ CURATED_PERFORMERS: Tuple[CuratedPerformer, ...] = (
         ),
         class_names=("RobustTrackingArmController",),
         description="ARMOUR's robust tracking controller, with tracking error bounds.",
+        # With every link 3% heavier than modelled, ARMOUR keeps V below V_M at 0.25 ms on the
+        # Kinova Gen3, but not at 0.5 ms (1.27 times V_M) or 1 ms (3.2 times); on the WidowX AI it
+        # holds up to 1 ms (the Phase 4 time-step sweep, brom-robust-tracking-ideas 0.1.0).
+        max_time_steps={"CornellTech2": 2.5e-4, "CircleCalibration1": 1e-3},
     ),
 )
 

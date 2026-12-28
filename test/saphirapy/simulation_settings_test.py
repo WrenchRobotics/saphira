@@ -16,9 +16,10 @@ import pydrake.all  # noqa: F401
 import saphirapy.scenarios as scenarios_module
 from saphirapy.fanout import ScenarioUnavailable
 from saphirapy.github_actions_contracts import build_summary, finalize_result_payload
+from saphirapy.productions.performer_registry import get_curated_performer
 from saphirapy.simulation_settings import (
-    case_performers,
     names_the_script_sets,
+    performer_requirements,
     resolve_simulation_settings,
     simulation_field_names,
 )
@@ -42,6 +43,8 @@ class FakeScenario:
 
 
 class FakeProduction:
+    """Stands in for a brom_drake production: suggests 1 ms for its robot."""
+
     Scenario = FakeScenario
     calls = []
 
@@ -49,11 +52,13 @@ class FakeProduction:
         pass
 
     @classmethod
-    def suggested_simulation_settings(cls, scenario=None, performers=None):
-        cls.calls.append((dict(scenario or {}), dict(performers or {})))
-        if (performers or {}).get("JointTrajectoryTracker") == "armour":
-            return {"time_step": Setting(2.5e-4, "suggested for armour on the arm")}
+    def suggested_simulation_settings(cls, scenario=None):
+        cls.calls.append(dict(scenario or {}))
         return {"time_step": Setting(1e-3, "suggested for the arm")}
+
+
+# Named like the production ARMOUR's curated entry limits (0.25 ms)
+CornellTech2 = type("CornellTech2", (FakeProduction,), {})
 
 
 class OldProduction:
@@ -70,22 +75,33 @@ def call(source):
 
 
 class ResolveTest(unittest.TestCase):
-    def test_the_suggestion_for_the_cast_is_applied(self):
-        values, report = resolve_simulation_settings(FakeProduction, None, ARMOUR, call("P()"))
-        self.assertEqual(values, {"time_step": 2.5e-4})
+    def test_the_production_suggestion_applies_without_an_outside_performer(self):
+        values, report = resolve_simulation_settings(CornellTech2, None, None, call("P()"))
+        self.assertEqual(values, {"time_step": 1e-3})
         self.assertEqual(
             report["time_step"],
-            {"value": 2.5e-4, "reason": "suggested for armour on the arm", "source": "suggested"},
+            {"value": 1e-3, "reason": "suggested for the arm", "source": "suggested"},
         )
-        self.assertEqual(FakeProduction.calls[-1][1], {"JointTrajectoryTracker": "armour"})
+
+    def test_a_curated_performer_that_needs_a_smaller_step_wins(self):
+        limit = get_curated_performer("armour").max_time_steps["CornellTech2"]
+        values, report = resolve_simulation_settings(CornellTech2, None, ARMOUR, call("P()"))
+        self.assertEqual(values, {"time_step": limit})
+        self.assertIn("armour", report["time_step"]["reason"])
+
+    def test_a_performer_limit_above_the_suggestion_changes_nothing(self):
+        circle = type("CircleCalibration1", (FakeProduction,), {})  # ARMOUR allows 1 ms there
+        values, report = resolve_simulation_settings(circle, None, ARMOUR, None)
+        self.assertEqual(values, {"time_step": 1e-3})
+        self.assertEqual(report["time_step"]["reason"], "suggested for the arm")
 
     def test_the_case_scenario_is_passed_to_the_suggestion(self):
         resolve_simulation_settings(FakeProduction, {"arm": "b"}, None, None)
-        self.assertEqual(FakeProduction.calls[-1], ({"arm": "b"}, {}))
+        self.assertEqual(FakeProduction.calls[-1], {"arm": "b"})
 
     def test_a_case_that_sets_the_field_keeps_its_value(self):
         values, report = resolve_simulation_settings(
-            FakeProduction, {"time_step": 5e-4}, ARMOUR, None
+            CornellTech2, {"time_step": 5e-4}, ARMOUR, None
         )
         self.assertEqual(values, {})
         self.assertEqual(report["time_step"]["source"], "case")
@@ -96,19 +112,22 @@ class ResolveTest(unittest.TestCase):
         for source in ("P(meshcat_port_number=None, time_step=2e-3)", "P(None, 2e-3)"):
             with self.subTest(source=source):
                 values, report = resolve_simulation_settings(
-                    FakeProduction, None, ARMOUR, call(source)
+                    CornellTech2, None, ARMOUR, call(source)
                 )
                 self.assertEqual(values, {})
                 self.assertEqual(report["time_step"]["source"], "script")
 
-    def test_a_brom_drake_without_suggestions_changes_nothing(self):
-        self.assertEqual(resolve_simulation_settings(OldProduction, None, ARMOUR, None), ({}, {}))
+    def test_a_brom_drake_without_suggestions_still_takes_the_performer_limit(self):
+        old_ct2 = type("CornellTech2", (OldProduction,), {})
+        values, _ = resolve_simulation_settings(old_ct2, None, ARMOUR, None)
+        self.assertEqual(values, {"time_step": 2.5e-4})
+        self.assertEqual(resolve_simulation_settings(OldProduction, None, None, None), ({}, {}))
 
     def test_helpers(self):
         self.assertEqual(simulation_field_names(FakeProduction), {"time_step"})
-        self.assertEqual(case_performers(ARMOUR), {"JointTrajectoryTracker": "armour"})
-        self.assertEqual(case_performers({"name": "rrt"}), {})  # a planning algorithm
-        self.assertEqual(case_performers(None), {})
+        self.assertIn("time_step", performer_requirements(CornellTech2, ARMOUR))
+        self.assertEqual(performer_requirements(CornellTech2, {"name": "rrt"}), {})  # a planning algorithm
+        self.assertEqual(performer_requirements(CornellTech2, None), {})
         self.assertEqual(
             names_the_script_sets(call("P(arm='b')"), FakeProduction, {"time_step"}), set()
         )
