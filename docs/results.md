@@ -20,6 +20,8 @@ Every result JSON records the case's `status`, its `exit_code`, and a `simulatio
 
 A case that reports metrics also has `metrics` (metric name to number), `metric_definitions` (how to compare each metric), and, when your script's custom metrics had problems, `metric_warnings`. See [Custom metrics](custom-metrics.md).
 
+A case whose production suggests simulation settings also has `simulation_settings`: for each setting (such as `time_step`), its `value`, its `reason` ("suggested for armour on the Kinova Gen3") and its `source`: `suggested`, or `case` or `script` when the case's scenario or your script set it, with the suggestion kept under `suggested`. See [Simulation settings](configuration.md#simulation-settings).
+
 ## Comparisons
 
 The job summary and PR comment group cases by comparison type: actor cases under **Actor Comparison**, related productions under **Production Comparison**, and start-state cases under **Start-State Comparison**. The start-state table lists the values each case changed, next to the production run under its default conditions. Each changed value is also in the case's `comparison_metadata` as `scenario.<parameter>`. Numbers and choice IDs appear as written (`path_to_object = ycb_009_gelatin_box`), lists and poses as compact JSON, and `null` as `default`.

@@ -14,6 +14,7 @@ import brom_drake.productions.all as brom_all
 from brom_drake.productions.types.base import Scenario, ScenarioError
 
 from saphirapy.fanout import ScenarioUnavailable
+from saphirapy.simulation_settings import SIMULATION_SUBJECT
 
 # The comparison-type of conditions cases, which groups them in the PR comment.
 CONDITIONS_COMPARISON_TYPE = "conditions"
@@ -70,9 +71,34 @@ def scenario_subjects(production_class_name: str, values: dict[str, Any]) -> fro
     """
     fields = production_scenario(production_class_name).schema().get("fields", [])
     subjects = {field["name"]: field.get("subject") or DEFAULT_SUBJECT for field in fields}
+    # Simulation settings are not part of the start state (start-state cases may not set them).
     return frozenset(
-        subjects.get(name, DEFAULT_SUBJECT) for name, value in values.items() if value is not None
+        subjects.get(name, DEFAULT_SUBJECT)
+        for name, value in values.items()
+        if value is not None and subjects.get(name) != SIMULATION_SUBJECT
     )
+
+
+def validate_start_state_scenario(
+    production_class_name: str, values: dict[str, Any]
+) -> dict[str, Any]:
+    """
+    ``validate_scenario`` for start-state cases, which may not set a simulation setting (such as
+    ``time_step``): Saphira chooses those for every case from what the production suggests for
+    its robot and cast. Raises ScenarioUnavailable naming them, so the case is skipped.
+    """
+    fields = production_scenario(production_class_name).schema().get("fields", [])
+    simulation = sorted(
+        field["name"]
+        for field in fields
+        if field.get("subject") == SIMULATION_SUBJECT and values.get(field["name"]) is not None
+    )
+    if simulation:
+        raise ScenarioUnavailable(
+            f"start-state cases do not set simulation settings ({', '.join(simulation)}); "
+            "Saphira chooses them for each case from what the production suggests"
+        )
+    return validate_scenario(production_class_name, values)
 
 
 def _metadata_value(value: Any) -> Any:

@@ -183,14 +183,15 @@ def merge_metrics(
 ) -> tuple[dict[str, float], dict[str, dict[str, Any]], list[str]]:
     """Combine Saphira's built-in metrics with the script's.
 
-    The script wins: its value replaces a built-in metric of the same name (with a warning), and
+    The script wins: its value replaces a built-in metric of the same name (with a warning, unless
+    the two values agree, as when brom_drake's starters report the production's own metrics), and
     its definition replaces a built-in definition. A definition may also name a built-in metric
     without replacing its value, for example to give it a tolerance.
     """
     warnings = list(custom.warnings)
     values = dict(builtin_values)
     for name, value in custom.values.items():
-        if name in values:
+        if name in values and not math.isclose(values[name], value, rel_tol=1e-9, abs_tol=1e-12):
             warnings.append(
                 f"{METRICS_FUNCTION_NAME} returned {name!r}, which replaces Saphira's built-in "
                 "metric of the same name"

@@ -61,6 +61,8 @@ Every run includes the baseline: your production as written. `vary` adds more ca
 - `start-state.object`: the object the robot handles, and where it starts.
 - `start-state.environment`: everything else, such as tables, shelves and placement regions.
 
+Simulation settings such as the time step are not part of the start state; see [Simulation settings](#simulation-settings).
+
 ```yaml
           vary: productions,start-state.object
 ```
@@ -72,6 +74,12 @@ A case is chosen only if everything it changes is chosen, so `start-state.object
 ## Start-state cases
 
 A start-state case runs the same production and cast with different values for some of the production's initial conditions. The production declares which conditions may change in its brom_drake `Scenario` (brom_drake 1.1.0 and later), with each parameter's type, units and allowed range. Brom's own productions (ChemLab1, ChemLab2, ChemLab3, ShelfPlanning1, CornellTech1 and GraspSelection1) already declare one; the brom_drake documentation's Scenarios page shows how to declare one for a new production. Each parameter must be a keyword argument of the production's constructor.
+
+### Simulation settings
+
+Some Scenario parameters are simulation settings, such as `time_step`, with the subject `simulation` (brom_drake 1.3.4 and later). They are not part of the start state: no `vary` value varies them, and a start-state case that sets one is skipped with a warning. Instead, every case runs with the settings its production suggests for that case's robot and cast. CornellTech2 runs at 1 ms, except with ARMOUR's tracker, which needs 0.25 ms on the Kinova Gen3 to keep its guarantee; CircleCalibration1 runs at 1 ms on the WidowX AI with either tracker.
+
+A setting your script passes to the production's constructor (`CornellTech2(time_step=5e-4)`) is kept for every case. The job summary lists the settings each case ran with and why, and each result file records them under `simulation_settings`.
 
 A case carries its values in `scenario-json`, a JSON object from parameter name to value:
 

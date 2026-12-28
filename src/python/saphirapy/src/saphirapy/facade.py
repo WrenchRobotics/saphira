@@ -39,7 +39,11 @@ from saphirapy.performer_install import (
     performers_to_install,
     prepare_performers,
 )
-from saphirapy.scenarios import scenario_subjects, validate_scenario, with_scenario_metadata
+from saphirapy.scenarios import (
+    scenario_subjects,
+    validate_start_state_scenario,
+    with_scenario_metadata,
+)
 
 # Case kinds beyond the baseline: productions are the related productions, casts the alternative
 # actors for each cast call, and conditions the production under other initial conditions
@@ -564,7 +568,7 @@ def main() -> int:
             detection, local_cases, kinds, start_state_subjects=vary.start_state_subjects
         ),
         actor_resolver=build_remote_actor_resolver(target_file),
-        scenario_validator=validate_scenario,
+        scenario_validator=validate_start_state_scenario,
         subject_resolver=scenario_subjects,
     )
     report_fanout_warnings(resolution.warnings, os.environ.get("GITHUB_STEP_SUMMARY"))

@@ -18,6 +18,7 @@ from saphirapy.custom_metrics import (
     merge_metrics,
 )
 from saphirapy.productions.evaluators.registry import evaluators_for, metric_definitions
+from saphirapy.simulation_settings import resolve_simulation_settings
 from saphirapy.restaging import CAST_BUILT_FLAG, BromRestagingManager, force_watcher_in_ast
 from saphirapy.scenarios import validate_scenario
 from saphirapy.syntax_tree.cast_member_option import CastMemberOption
@@ -234,6 +235,19 @@ def _current_actor(manager: BromRestagingManager, index: int, target) -> dict:
     }
 
 
+def _script_constructor_call(manager, tree, production_ref) -> ast.Call | None:
+    """The script's call that constructs its production, if it can be found."""
+    node_path = getattr(production_ref, "node_path", None)
+    if node_path is None:
+        return None
+    try:
+        node = manager._node_at_path(tree, node_path)
+    except Exception:
+        return None
+    value = getattr(node, "value", None)
+    return value if isinstance(value, ast.Call) else None
+
+
 def restage_and_run_one(
     target_file: Path,
     production_class_name: str,
@@ -261,8 +275,20 @@ def restage_and_run_one(
     if scenario is not None:
         # The facade checked remote values already; check again, since this is where they run.
         scenario = validate_scenario(production_class_name, scenario)
+    # The simulation settings (time step) the production suggests for this robot and cast, unless
+    # the case or the script sets them; see saphirapy.simulation_settings.
+    suggested_values, simulation_report = resolve_simulation_settings(
+        alt_production,
+        scenario,
+        actor_variant,
+        _script_constructor_call(manager, parsed_tree, production_ref),
+    )
+    applied = scenario
+    if suggested_values:
+        applied = {**validate_scenario(production_class_name, suggested_values), **(scenario or {})}
+    if applied:
         new_tree = manager.apply_scenario_in_ast(
-            new_tree, production_ref, alt_production, scenario
+            new_tree, production_ref, alt_production, applied
         )
     cast_targets = manager.find_cast_targets(parsed_tree)
     current_actors = [_current_actor(manager, index, target) for index, target in enumerate(cast_targets)]
@@ -318,6 +344,11 @@ def restage_and_run_one(
         result["cast_built"] = bool(getattr(restaged_module, CAST_BUILT_FLAG, False))
     if scenario is not None:
         result["scenario"] = scenario
+    if simulation_report:
+        result["simulation_settings"] = simulation_report
+        for name, entry in simulation_report.items():
+            if entry["source"] == "suggested":
+                print(f"Saphira: {name} = {entry['value']} ({entry['reason']})")
 
     metrics, metric_definitions, metric_warnings = collect_case_metrics(
         restaged_module, production, exit_code

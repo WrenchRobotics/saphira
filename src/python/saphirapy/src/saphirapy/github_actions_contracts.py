@@ -93,6 +93,8 @@ class ResultRecord(TypedDict):
     metric_definitions: dict[str, dict[str, Any]]
     # Problems with the script's custom metrics. They never fail the case.
     metric_warnings: list[str]
+    # The simulation settings the case ran with (see saphirapy.simulation_settings).
+    simulation_settings: dict[str, Any]
 
 
 def _comparison_metadata(
@@ -398,6 +400,7 @@ def _normalize_result_file(file_path: Path) -> ResultRecord:
     comparison_type = "unmapped"
     comparison_metadata: dict[str, Any] = {}
     recorded_status: Any = None
+    simulation_settings: dict[str, Any] = {}
 
     try:
         payload = json.loads(file_path.read_text())
@@ -409,6 +412,8 @@ def _normalize_result_file(file_path: Path) -> ResultRecord:
         exit_code = str(payload.get("exit_code", "unknown"))
         simulation_outcome = payload.get("simulation_outcome")
         recorded_status = payload.get("status")
+        if isinstance(payload.get("simulation_settings"), dict):
+            simulation_settings = payload["simulation_settings"]
         duration_seconds = str(payload.get("duration_seconds", "n/a"))
         comparison_type, comparison_metadata = _classify_comparison(payload, comparison_name)
         metrics_payload = payload.get("metrics")
@@ -438,7 +443,28 @@ def _normalize_result_file(file_path: Path) -> ResultRecord:
         "metrics": metrics,
         "metric_definitions": metric_definitions,
         "metric_warnings": metric_warnings,
+        "simulation_settings": simulation_settings,
     }
+
+
+def _simulation_settings_lines(rows: list[ResultRecord]) -> list[str]:
+    """Which simulation settings each case ran with, when the production suggested them."""
+    groups: dict[tuple[str, str, str], list[str]] = {}
+    for row in rows:
+        for name, entry in sorted((row.get("simulation_settings") or {}).items()):
+            if not isinstance(entry, dict):
+                continue
+            if entry.get("source") == "suggested":
+                key = (name, str(entry.get("value")), str(entry.get("reason", "suggested")))
+            else:
+                key = (name, str(entry.get("value", "as set")), f"set by the {entry.get('source')}")
+            groups.setdefault(key, []).append(str(row["production"]))
+    if not groups:
+        return []
+    lines = ["", "Simulation settings:"]
+    for (name, value, reason), cases in sorted(groups.items()):
+        lines.append(f"- {name} = {value} ({reason}): {', '.join(sorted(cases))}")
+    return lines
 
 
 def collect_result_records(results_directories: str) -> list[ResultRecord]:
@@ -763,6 +789,7 @@ def build_summary(
     lines.append(
         f"Totals: {pass_count} passed, {timed_out}{cast_failed}{fail_count} failed{cast_errors}"
     )
+    lines.extend(_simulation_settings_lines(rows))
     if parse_error_count:
         lines.append(f"Warning: {parse_error_count} result file(s) could not be parsed")
     _append_metric_warnings(lines, rows)
