@@ -505,6 +505,133 @@ print(planner.config)
         self.assertIn("new_planner = NewPlanner()\nplanner = new_planner\n", swapped)
 
 
+class TestWhichPlannerABuildUses(unittest.TestCase):
+    """Runs swapped scripts with stand-ins, to see which planner each build call gets."""
+
+    def builds(self, source):
+        """The planners the builds of ``source`` get: as written, then with each target swapped."""
+
+        class Planner:
+            def __init__(self, name="new"):
+                self.name = name
+
+            def plan(self):
+                return self.name
+
+        class Production:
+            def __init__(self):
+                self.built = []
+
+            def easy_cast_and_build(self, algorithm):
+                self.built.append(algorithm())
+
+        def run(tree):
+            production = Production()
+            names = {"production": production, "RRTConnectPlanner": Planner, "NewPlanner": Planner}
+            code = "\n".join(
+                line for line in ast.unparse(tree).splitlines() if not line.startswith("from planners")
+            )
+            exec(compile(code, "script", "exec"), names)
+            return production.built
+
+        manager = BromRestagingManager(output_dir=Path("unused"))
+        tree = ast.parse(source)
+        return [run(tree)] + [
+            run(manager.replace_cast_member_in_ast(tree, call, TestSharedPlanner.OPTION))
+            for call in manager.find_easy_cast_and_build_calls(tree)
+        ]
+
+    def test_each_definition_of_a_planner_is_its_own_target(self):
+        self.assertEqual(
+            self.builds("""
+planner = RRTConnectPlanner("first")
+production.easy_cast_and_build(planner.plan)
+planner = RRTConnectPlanner("second")
+production.easy_cast_and_build(planner.plan)
+"""),
+            [["first", "second"], ["new", "second"], ["first", "new"]],
+        )
+
+    def test_a_default_argument_uses_the_planner_outside_its_function(self):
+        self.assertEqual(
+            self.builds("""
+planner = RRTConnectPlanner("module")
+def build(result=production.easy_cast_and_build(planner.plan)):
+    planner = RRTConnectPlanner("function")
+    production.easy_cast_and_build(planner.plan)
+build()
+"""),
+            [["module", "function"], ["module", "new"], ["new", "function"]],
+        )
+
+    def test_a_global_planner_is_the_modules(self):
+        self.assertEqual(
+            self.builds("""
+planner = RRTConnectPlanner("module")
+def outer():
+    planner = RRTConnectPlanner("outer")
+    def inner():
+        global planner
+        production.easy_cast_and_build(planner.plan)
+    inner()
+    production.easy_cast_and_build(planner.plan)
+outer()
+"""),
+            [["module", "outer"], ["new", "outer"], ["module", "new"]],
+        )
+
+    def test_a_planner_given_as_a_parameter_is_not_a_target(self):
+        self.assertEqual(
+            self.builds("""
+planner = RRTConnectPlanner("module")
+production.easy_cast_and_build(planner.plan)
+def build(planner):
+    production.easy_cast_and_build(planner.plan)
+build(RRTConnectPlanner("argument"))
+"""),
+            [["module", "argument"], ["new", "argument"]],
+        )
+
+    def test_a_function_that_sets_a_global_planner(self):
+        self.assertEqual(
+            self.builds("""
+def setup():
+    global planner
+    planner = RRTConnectPlanner("global")
+def build():
+    production.easy_cast_and_build(planner.plan)
+setup()
+build()
+"""),
+            [["global"], ["new"]],
+        )
+
+    def test_a_closure_uses_the_function_around_it(self):
+        self.assertEqual(
+            self.builds("""
+planner = RRTConnectPlanner("module")
+def outer():
+    planner = RRTConnectPlanner("outer")
+    def inner():
+        production.easy_cast_and_build(planner.plan)
+    inner()
+outer()
+"""),
+            [["outer"], ["new"]],
+        )
+
+    def test_a_shared_planner_is_swapped_in_both_calls(self):
+        self.assertEqual(
+            self.builds("""
+planner = RRTConnectPlanner("shared")
+production.easy_cast_and_build(planner.plan)
+if True:
+    production.easy_cast_and_build(planner.plan)
+"""),
+            [["shared", "shared"], ["new", "new"]],
+        )
+
+
 class TestCastMemberRegistry(unittest.TestCase):
     """Test Phase 4: The built-in alternative registry."""
 
