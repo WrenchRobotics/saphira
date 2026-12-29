@@ -32,6 +32,7 @@ from saphirapy.github_actions_contracts import (
     build_remote_actor_resolver,
     fails_run,
     finalize_result_payload,
+    with_swap_metadata,
 )
 from saphirapy.performer_install import (
     PerformerEnvironmentError,
@@ -93,7 +94,10 @@ def locate_example(path: Path) -> Path:
 
 def _case_comparison_metadata(case: dict[str, str]) -> dict | None:
     raw = case.get("comparison-metadata-json")
-    return with_scenario_metadata(json.loads(raw) if raw else None, case.get("scenario-json", ""))
+    metadata = with_swap_metadata(
+        json.loads(raw) if raw else None, case.get("actor-variant-json", "")
+    )
+    return with_scenario_metadata(metadata, case.get("scenario-json", ""))
 
 
 def _decode_output(output: str | bytes | None) -> str:

@@ -23,7 +23,8 @@ from saphirapy.cast_swaps import (
     combined_variant,
     swap_label,
 )
-from saphirapy.fanout import FanoutRemoteError, prepare_remote_cases
+from saphirapy.facade import _case_comparison_metadata
+from saphirapy.fanout import FanoutRemoteError, normalize_fanout_case, prepare_remote_cases
 from saphirapy.github_actions_contracts import (
     build_cast_production_outputs,
     build_remote_actor_resolver,
@@ -321,6 +322,40 @@ class RemoteReferencesTest(MultiSwapTestCase):
             [swap["cast_call_index"] for swap in swaps], sorted(index.values())
         )  # sorted, so it matches the local case
         self.assertIn("instantiation_code", swaps[0])  # expanded from the local registry
+
+    def test_a_remote_cast_is_described_by_the_swaps_it_makes(self):
+        index = self.indices()
+        planner, tracker = index["OnlineMotionPlanner"], index["JointTrajectoryTracker"]
+        one = {"cast_call_index": tracker, "actor": "armour"}
+        both = [{"cast_call_index": planner, "actor": "armour"}, one]
+        for actor_variant, sent, name, cast_call in (
+            (one, None, "armour", tracker),
+            (both, None, "planner=armour, tracker=armour", f"{planner}, {tracker}"),
+            (
+                both,
+                {"comparison-type": "production", "actor-name": "other", "swap.7.actor": "other",
+                 "description": "ARMOUR for both"},
+                "planner=armour, tracker=armour",
+                f"{planner}, {tracker}",
+            ),
+        ):
+            with self.subTest(sent=sent, name=name):
+                (case,), _ = self.remote(actor_variant)
+                if sent is not None:
+                    case["comparison-metadata-json"] = json.dumps(sent)
+                metadata = _case_comparison_metadata(normalize_fanout_case(case, 0))
+                self.assertEqual(metadata["comparison-type"], "actor")
+                self.assertEqual(metadata["actor-name"], name)
+                self.assertEqual(metadata["cast-call-index"], cast_call)
+                self.assertNotIn("swap.7.actor", metadata)
+                self.assertEqual(metadata.get("description"), (sent or {}).get("description"))
+
+    def test_local_casts_keep_the_metadata_they_were_built_with(self):
+        for case in json.loads(self.outputs()["cast-productions-json"]):
+            with self.subTest(case=case["cast-production-name"]):
+                self.assertEqual(
+                    _case_comparison_metadata(case), json.loads(case["comparison-metadata-json"])
+                )
 
     def test_malformed_combinations_are_refused(self):
         index = self.indices()

@@ -7,6 +7,7 @@ from saphirapy.cast_swaps import (
     MAX_COMBINED_CAST_CASES,
     MAX_SWAPS_PER_CASE,
     SWAP_METADATA_PREFIX,
+    actor_swaps,
     combination_problem,
     combined_variant,
     swap_label,
@@ -284,6 +285,32 @@ def swap_metadata(swaps: list[dict[str, Any]]) -> dict[str, Any]:
             if swap.get(field):
                 metadata[f"{prefix}{field}"] = swap[field]
     return metadata
+
+
+def with_swap_metadata(
+    metadata: dict[str, Any] | None, actor_variant_json: str
+) -> dict[str, Any] | None:
+    """Record the swaps a case makes in its comparison metadata.
+
+    Entries about the swaps always describe the ones this runner resolved and makes, so any the
+    fanout service sent are replaced, and a cast case is an actor case even if it sent none. Its
+    other entries, such as a description, are kept.
+    """
+    swaps = actor_swaps(actor_variant_json)
+    if not swaps:
+        return metadata
+    if len(swaps) == 1:
+        made = _comparison_metadata(
+            "actor", actor_name=swaps[0]["name"], cast_call_index=swaps[0]["cast_call_index"]
+        )
+    else:
+        made = swap_metadata(swaps)
+    kept = {
+        key: value
+        for key, value in (metadata or {}).items()
+        if key != "roles-changed" and not str(key).startswith(SWAP_METADATA_PREFIX)
+    }
+    return {**kept, **made}
 
 
 def build_remote_actor_resolver(production_file: Path) -> ActorResolver:
