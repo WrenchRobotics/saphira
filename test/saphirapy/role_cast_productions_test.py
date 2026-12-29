@@ -40,9 +40,7 @@ def swap_to_armour(production_name: str, directory: Path) -> Path:
     manager = BromRestagingManager(output_dir=directory)
     tree = ast.parse(starter.read_text())
     target = manager.find_cast_targets(tree)[tracker["cast_call_index"]]
-    # "parameter" says which argument the actor fills, for reports; it is not part of the option
-    option = CastMemberOption(**{key: value for key, value in armour.items() if key != "parameter"})
-    tree = manager.replace_cast_target_in_ast(tree, target, option)
+    tree = manager.replace_cast_target_in_ast(tree, target, CastMemberOption(**armour))
     swapped = directory / f"{starter.stem}_armour.py"
     swapped.write_text(ast.unparse(tree))
     return swapped

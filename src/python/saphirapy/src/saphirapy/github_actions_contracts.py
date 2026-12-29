@@ -167,11 +167,7 @@ def find_alternative_actors_for_production(production_file: Path) -> list[dict[s
                     "role": target.role,
                     "parameter": target.parameter,
                     "alternatives": [
-                        {
-                            **_option_dict(performer.to_option(target.production_var)),
-                            # Which argument it fills, so reports can say which role a case changed
-                            "parameter": target.parameter,
-                        }
+                        _option_dict(performer.to_option(target.production_var))
                         for performer in performers_for_role(target.role)
                         if performer.name != current_name
                     ],
@@ -206,6 +202,19 @@ def find_alternative_actors_for_production(production_file: Path) -> list[dict[s
     return actors
 
 
+def make_swap(target: dict[str, Any], alternative: dict[str, Any]) -> dict[str, Any]:
+    """
+    The swap that puts ``alternative`` in ``target``, both from
+    ``find_alternative_actors_for_production``: the actor's option, with where it goes. That is the
+    target's ``cast_call_index`` and, for a role, the ``parameter`` it fills, which reports show.
+    An alternative holds only ``CastMemberOption`` fields, so what describes the target goes here.
+    """
+    swap = {"cast_call_index": target["cast_call_index"], **alternative}
+    if target.get("parameter") is not None:
+        swap["parameter"] = target["parameter"]
+    return swap
+
+
 def combined_actor_swaps(
     targets: list[dict[str, Any]], limit: int = MAX_COMBINED_CAST_CASES
 ) -> list[list[dict[str, Any]]]:
@@ -221,10 +230,7 @@ def combined_actor_swaps(
     for size in range(2, min(len(with_alternatives), MAX_SWAPS_PER_CASE) + 1):
         for group in itertools.combinations(with_alternatives, size):
             choices = [
-                [
-                    {"cast_call_index": target["cast_call_index"], **alternative}
-                    for alternative in target["alternatives"]
-                ]
+                [make_swap(target, alternative) for alternative in target["alternatives"]]
                 for target in group
             ]
             for swaps in itertools.product(*choices):
@@ -278,14 +284,15 @@ def build_remote_actor_resolver(production_file: Path) -> ActorResolver:
     A reference expands to exactly the actor variant a local case for the same alternative
     would carry, so executable code only ever comes from this installed Saphira version.
     """
-    alternatives_by_call: dict[int, dict[str, dict[str, Any]]] | None = None
+    swaps_by_call: dict[int, dict[str, dict[str, Any]]] | None = None
 
     def resolve(cast_call_index: int, actor_name: str) -> dict[str, Any]:
-        nonlocal alternatives_by_call
-        if alternatives_by_call is None:
-            alternatives_by_call = {
+        nonlocal swaps_by_call
+        if swaps_by_call is None:
+            swaps_by_call = {
                 actor["cast_call_index"]: {
-                    alternative["name"]: alternative for alternative in actor["alternatives"]
+                    alternative["name"]: make_swap(actor, alternative)
+                    for alternative in actor["alternatives"]
                 }
                 for actor in find_alternative_actors_for_production(production_file)
             }
@@ -297,13 +304,13 @@ def build_remote_actor_resolver(production_file: Path) -> ActorResolver:
                 f"actor {actor_name!r} is not in this Saphira version's actor registry "
                 "(it may need a newer saphira release)"
             )
-        alternative = alternatives_by_call.get(cast_call_index, {}).get(actor_name)
-        if alternative is None:
+        swap = swaps_by_call.get(cast_call_index, {}).get(actor_name)
+        if swap is None:
             raise RemoteActorUnavailable(
                 f"actor {actor_name!r} is not an alternative for cast call {cast_call_index} "
                 f"in {production_file.name}"
             )
-        return {"cast_call_index": cast_call_index, **alternative}
+        return dict(swap)
 
     return resolve
 
@@ -335,12 +342,7 @@ def build_cast_production_outputs(
         targets = find_alternative_actors_for_production(production_file)
         for actor in targets:
             for alternative in actor["alternatives"]:
-                alternative_actors.append(
-                    {
-                        "cast_call_index": actor["cast_call_index"],
-                        **alternative,
-                    }
-                )
+                alternative_actors.append(make_swap(actor, alternative))
         actor_combinations = combined_actor_swaps(targets)
 
     # The detected production always runs, as the baseline the other cases compare against, even

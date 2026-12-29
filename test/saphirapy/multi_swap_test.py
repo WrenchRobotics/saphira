@@ -28,6 +28,7 @@ from saphirapy.github_actions_contracts import (
     build_remote_actor_resolver,
     combined_actor_swaps,
     find_alternative_actors_for_production,
+    make_swap,
 )
 from saphirapy.performer_install import (
     PerformerEnvironmentError,
@@ -39,6 +40,7 @@ from saphirapy.productions.performer_registry import CuratedPerformer, get_curat
 from saphirapy.restage_and_run_production import apply_actor_swaps
 from saphirapy.restaging import BromRestagingManager
 from saphirapy.simulation_settings import performer_requirements
+from saphirapy.syntax_tree.cast_member_option import CastMemberOption
 
 from role_cast_test import SCRIPT, FakeOnlineProduction, _Ref, fake_role_parameters
 
@@ -130,6 +132,14 @@ class GeneratedCombinationsTest(MultiSwapTestCase):
             metadata["roles-changed"], ["JointTrajectoryTracker", "OnlineMotionPlanner"]
         )
         self.assertEqual(len(metadata["actor-swaps"]), 2)
+
+    def test_alternatives_hold_only_the_option_and_swaps_say_which_argument(self):
+        for target in find_alternative_actors_for_production(self.script):
+            for alternative in target["alternatives"]:
+                CastMemberOption(**alternative)  # refuses any field that is not the option's
+                swap = make_swap(target, alternative)
+                self.assertEqual(swap["cast_call_index"], target["cast_call_index"])
+                self.assertEqual(swap["parameter"], target["parameter"])
 
     def test_single_swap_cases_keep_their_shape(self):
         cases = json.loads(self.outputs()["cast-productions-json"])
