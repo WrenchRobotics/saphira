@@ -300,9 +300,10 @@ def with_swap_metadata(
     if not swaps:
         return metadata
     if len(swaps) == 1:
-        made = _comparison_metadata(
-            "actor", actor_name=swaps[0]["name"], cast_call_index=swaps[0]["cast_call_index"]
-        )
+        made = _comparison_metadata("actor", actor_name=swaps[0].get("name"))
+        # Only a label, also for a case that failed: a missing index must not fail the report
+        if "cast_call_index" in swaps[0]:
+            made["cast-call-index"] = swaps[0]["cast_call_index"]
     else:
         made = swap_metadata(swaps)
     kept = {
