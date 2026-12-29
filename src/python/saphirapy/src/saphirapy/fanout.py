@@ -434,13 +434,16 @@ def prepare_remote_cases(
     remote_cases: list[Any],
     actor_resolver: ActorResolver | None = None,
     scenario_validator: ScenarioValidator | None = None,
+    script_productions: frozenset[str] | None = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Apply the trust boundary to remote cases, expand actor references locally, and check
     scenario values against the production's Scenario.
 
     Every case is checked before any is expanded, so one bad case rejects the whole response.
     Returns the runnable cases and warnings for cases that were skipped: actor references this
-    Saphira cannot resolve, and scenario values the production does not accept.
+    Saphira cannot resolve, scenario values the production does not accept, and productions not in
+    ``script_productions``: the script's own and its related ones (None for no such check). Another
+    production may have other roles, so the script's cast does not fit it.
     """
     checked = [_check_remote_case(case, index) for index, case in enumerate(remote_cases)]
 
@@ -448,6 +451,12 @@ def prepare_remote_cases(
     warnings: list[str] = []
     for case, reference, scenario in checked:
         case_id = case.get("case-id") or case.get("production-class")
+        if script_productions is not None and case["production-class"] not in script_productions:
+            warnings.append(
+                f"Skipped remote case {case_id}: {case['production-class']} is not related to the "
+                f"script's production (it can run in {', '.join(sorted(script_productions))})"
+            )
+            continue
         try:
             if reference is not None:
                 if actor_resolver is None:
@@ -611,6 +620,7 @@ def resolve_fanout(
     actor_resolver: ActorResolver | None = None,
     scenario_validator: ScenarioValidator | None = None,
     subject_resolver: SubjectResolver | None = None,
+    script_productions: frozenset[str] | None = None,
     environ: Mapping[str, str] | None = None,
     opener: Callable[..., HTTPResponse] = urlopen,
 ) -> FanoutResolution:
@@ -628,6 +638,9 @@ def resolve_fanout(
     When ``context`` narrows start-state cases by ``start_state_subjects`` and the service does
     not say it applied that filter, as an older service never does, Saphira filters the remote
     start-state cases itself with ``subject_resolver``.
+
+    Remote cases for a production outside ``script_productions`` are skipped with a warning; see
+    ``prepare_remote_cases``.
     """
     if source == "local":
         return FanoutResolution(merge_fanout_cases(local_cases, []), "local", "disabled")
@@ -669,7 +682,9 @@ def resolve_fanout(
             )
         raise
 
-    remote_cases, warnings = prepare_remote_cases(remote.cases, actor_resolver, scenario_validator)
+    remote_cases, warnings = prepare_remote_cases(
+        remote.cases, actor_resolver, scenario_validator, script_productions
+    )
     requested = (context or {}).get("start_state_subjects")
     if requested and remote.start_state_subjects != frozenset(requested):
         remote_cases, filter_warnings = filter_start_state_cases(
