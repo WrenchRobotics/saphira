@@ -14,8 +14,10 @@ from saphirapy.github_oidc import ID_TOKEN_REQUEST_TOKEN_ENV, ID_TOKEN_REQUEST_U
 from saphirapy.report import (
     API_KEY_ENV,
     MAX_REPORT_BODY_BYTES,
+    MAX_TEXT,
     ReportError,
     ReportOutcome,
+    _metadata_value,
     build_report,
     normalize_section_key,
     report_outcome,
@@ -160,6 +162,12 @@ class BuildReportTest(unittest.TestCase):
             },
         ])
         self.assertNotIn("repository", body)
+
+    def test_a_list_or_object_in_metadata_is_never_cut(self):
+        self.assertEqual(_metadata_value(["a", "b"]), '["a", "b"]')
+        too_long = _metadata_value(["x" * 300])
+        self.assertEqual(too_long, "(left out: 304 characters)")
+        self.assertEqual(len(_metadata_value("x" * 300)), MAX_TEXT)
 
     def test_metric_definitions_are_sent_once_for_the_report(self):
         with TemporaryDirectory() as directory:

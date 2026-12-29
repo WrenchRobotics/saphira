@@ -7,6 +7,7 @@ from typing import Any, TypedDict
 from saphirapy.cast_swaps import (
     MAX_COMBINED_CAST_CASES,
     MAX_SWAPS_PER_CASE,
+    SWAP_METADATA_PREFIX,
     combination_problem,
     combined_variant,
     swap_label,
@@ -259,23 +260,23 @@ def combined_cast_case(production_class: str, swaps: list[dict[str, Any]]) -> di
 def swap_metadata(swaps: list[dict[str, Any]]) -> dict[str, Any]:
     """
     The comparison metadata of a case that makes several swaps: what the Actor and Cast Call
-    columns show (``planner=armour, tracker=armour`` and ``1, 2``), and each swap on its own.
+    columns show (``planner=armour, tracker=armour`` and ``0, 1``), and each swap on its own, as
+    ``swap.<cast_call_index>.actor`` and, for a role, ``.parameter`` and ``.role``. These are
+    separate entries because the Wrench API limits the length of each one.
     """
-    return _comparison_metadata(
+    metadata = _comparison_metadata(
         "actor",
         actor_name=", ".join(swap_label(swap) for swap in swaps),
         cast_call_index=", ".join(str(swap["cast_call_index"]) for swap in swaps),
-        actor_swaps=[
-            {
-                "actor-name": swap["name"],
-                "cast-call-index": swap["cast_call_index"],
-                "role": swap.get("role"),
-                "parameter": swap.get("parameter"),
-            }
-            for swap in swaps
-        ],
         roles_changed=sorted({swap["role"] for swap in swaps if swap.get("role")}),
     )
+    for swap in swaps:
+        prefix = f"{SWAP_METADATA_PREFIX}{swap['cast_call_index']}."
+        metadata[f"{prefix}actor"] = swap["name"]
+        for field in ("parameter", "role"):
+            if swap.get(field):
+                metadata[f"{prefix}{field}"] = swap[field]
+    return metadata
 
 
 def build_remote_actor_resolver(production_file: Path) -> ActorResolver:

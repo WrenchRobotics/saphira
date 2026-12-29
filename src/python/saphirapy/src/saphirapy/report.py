@@ -93,11 +93,14 @@ def _text(value: Any) -> str:
 
 
 def _metadata_value(value: Any) -> Any:
+    """``value`` as the API takes it. Text is cut to the limit; a list or object is sent as JSON,
+    or as a note of its length when that is too long, since cut JSON cannot be read back."""
     if value is None or isinstance(value, bool | int | float):
         return value
     if isinstance(value, str):
         return value[:MAX_TEXT]
-    return json.dumps(value, sort_keys=True, default=str)[:MAX_TEXT]
+    text = json.dumps(value, sort_keys=True, default=str)
+    return text if len(text) <= MAX_TEXT else f"(left out: {len(text)} characters)"
 
 
 def _report_row(record: ResultRecord) -> dict[str, Any]:

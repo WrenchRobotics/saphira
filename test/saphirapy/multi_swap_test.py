@@ -17,6 +17,7 @@ import saphirapy.restaging as restaging_module
 from saphirapy import performer_install
 from saphirapy.cast_swaps import (
     MAX_COMBINED_CAST_CASES,
+    MAX_SWAPS_PER_CASE,
     actor_swaps,
     combination_problem,
     combined_variant,
@@ -29,6 +30,7 @@ from saphirapy.github_actions_contracts import (
     combined_actor_swaps,
     find_alternative_actors_for_production,
     make_swap,
+    swap_metadata,
 )
 from saphirapy.performer_install import (
     PerformerEnvironmentError,
@@ -37,6 +39,7 @@ from saphirapy.performer_install import (
 )
 from saphirapy.productions import performer_registry
 from saphirapy.productions.performer_registry import CuratedPerformer, get_curated_performer
+from saphirapy.report import MAX_MAP_ENTRIES, _metadata_value
 from saphirapy.restage_and_run_production import apply_actor_swaps
 from saphirapy.restaging import BromRestagingManager
 from saphirapy.simulation_settings import performer_requirements
@@ -131,7 +134,35 @@ class GeneratedCombinationsTest(MultiSwapTestCase):
         self.assertEqual(
             metadata["roles-changed"], ["JointTrajectoryTracker", "OnlineMotionPlanner"]
         )
-        self.assertEqual(len(metadata["actor-swaps"]), 2)
+        for index, parameter, role in (
+            (planner, "planner", "OnlineMotionPlanner"),
+            (tracker, "tracker", "JointTrajectoryTracker"),
+        ):
+            self.assertEqual(metadata[f"swap.{index}.actor"], "armour")
+            self.assertEqual(metadata[f"swap.{index}.parameter"], parameter)
+            self.assertEqual(metadata[f"swap.{index}.role"], role)
+
+    def test_the_largest_case_reports_every_swap_whole(self):
+        swaps = [
+            {"name": "armour", "cast_call_index": index, "role": "JointTrajectoryTracker",
+             "parameter": "tracker"}
+            for index in range(MAX_SWAPS_PER_CASE)
+        ]
+        metadata = swap_metadata(swaps)
+        self.assertLessEqual(len(metadata), MAX_MAP_ENTRIES)
+        self.assertEqual(
+            {key: _metadata_value(value) for key, value in metadata.items() if key.startswith("swap.")},
+            {key: value for key, value in metadata.items() if key.startswith("swap.")},
+        )
+
+    def test_a_swap_without_a_role_reports_only_its_actor(self):
+        metadata = swap_metadata([
+            {"name": "rrt_connect", "cast_call_index": 0, "role": None},
+            {"name": "armour", "cast_call_index": 1, "role": "JointTrajectoryTracker", "parameter": "tracker"},
+        ])
+        self.assertEqual(metadata["swap.0.actor"], "rrt_connect")
+        self.assertNotIn("swap.0.role", metadata)
+        self.assertNotIn("swap.0.parameter", metadata)
 
     def test_alternatives_hold_only_the_option_and_swaps_say_which_argument(self):
         for target in find_alternative_actors_for_production(self.script):

@@ -20,6 +20,8 @@ from typing import Any, Iterable, Mapping
 MAX_SWAPS_PER_CASE = 4
 #: The most combined cases (two or more swaps) Saphira generates locally for one production.
 MAX_COMBINED_CAST_CASES = 8
+#: Comparison metadata about one swap is keyed ``swap.<cast_call_index>.<field>``.
+SWAP_METADATA_PREFIX = "swap."
 
 
 def actor_swaps(actor_variant: Any) -> list[dict[str, Any]]:
