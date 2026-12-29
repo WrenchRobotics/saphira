@@ -214,6 +214,29 @@ class GeneratedCombinationsTest(MultiSwapTestCase):
         self.assertIsInstance(single, dict)
         self.assertEqual(single["name"], "armour")
 
+    def test_many_targets_that_cannot_be_combined_are_searched_quickly(self):
+        clashing = [
+            {"cast_call_index": index, "alternatives": [{"name": "a", "variable_name": "same"}]}
+            for index in range(100)
+        ]
+        with patch(
+            "saphirapy.github_actions_contracts.combination_problem", wraps=combination_problem
+        ) as check:
+            self.assertEqual(combined_actor_swaps(clashing), [])
+        # Every pair once, and no larger group, of which there are over four million
+        self.assertEqual(check.call_count, 100 * 99 // 2)
+
+    def test_larger_groups_follow_pairs_in_target_order(self):
+        targets = [
+            {"cast_call_index": index, "alternatives": [{"name": name} for name in names]}
+            for index, names in enumerate((["a"], ["b1", "b2"], ["c"]))
+        ]
+        self.assertEqual(
+            [[swap["name"] for swap in swaps] for swaps in combined_actor_swaps(targets)],
+            [["a", "b1"], ["a", "b2"], ["a", "c"], ["b1", "c"], ["b2", "c"],
+             ["a", "b1", "c"], ["a", "b2", "c"]],
+        )
+
     def test_combinations_are_capped(self):
         many = [
             {"cast_call_index": index, "alternatives": [{"name": f"a{index}-{n}"} for n in range(3)]}

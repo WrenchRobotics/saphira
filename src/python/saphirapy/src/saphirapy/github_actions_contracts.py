@@ -1,5 +1,4 @@
 import ast
-import itertools
 import json
 from pathlib import Path
 from typing import Any, TypedDict
@@ -226,21 +225,29 @@ def combined_actor_swaps(
     each target in its group; groups that cannot run in one script (see
     ``cast_swaps.combination_problem``) are left out.
     """
-    with_alternatives = [target for target in targets if target["alternatives"]]
+    # Each option is a swap with its place, (target, alternative), which orders the cases
+    options = [
+        ((target_place, place), make_swap(target, alternative))
+        for target_place, target in enumerate(targets)
+        for place, alternative in enumerate(target["alternatives"])
+    ]
     combinations: list[list[dict[str, Any]]] = []
-    for size in range(2, min(len(with_alternatives), MAX_SWAPS_PER_CASE) + 1):
-        for group in itertools.combinations(with_alternatives, size):
-            choices = [
-                [make_swap(target, alternative) for alternative in target["alternatives"]]
-                for target in group
-            ]
-            for swaps in itertools.product(*choices):
-                if combination_problem(list(swaps)) is not None:
-                    continue
-                combinations.append(list(swaps))
-                if len(combinations) >= limit:
-                    return combinations
-    return combinations
+    # Grow the groups that can run: one that cannot stays that way with more swaps added, so
+    # nothing is built from it. This bounds the search, not only its results.
+    groups = [[option] for option in options]
+    for _ in range(2, MAX_SWAPS_PER_CASE + 1):
+        groups = [
+            [*group, (places, swap)]
+            for group in groups
+            for places, swap in options
+            if places[0] > group[-1][0][0]
+            and combination_problem([*(chosen for _, chosen in group), swap]) is None
+        ]
+        groups.sort(key=lambda group: tuple(zip(*(places for places, _ in group))))
+        combinations.extend([swap for _, swap in group] for group in groups)
+        if len(combinations) >= limit:
+            break
+    return combinations[:limit]
 
 
 def combined_cast_case(production_class: str, swaps: list[dict[str, Any]]) -> dict[str, Any]:
