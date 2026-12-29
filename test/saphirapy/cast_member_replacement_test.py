@@ -317,7 +317,7 @@ diagram, context = production.easy_cast_and_build(planner.plan, with_watcher=Tru
         )
         self.assertEqual(
             ast.unparse(replacement_tree),
-            "from planners import PRMStarPlanner\nprm_planner = PRMStarPlanner(config)\ndiagram, context = production.easy_cast_and_build(prm_planner.plan_path, with_watcher=True)",
+            "from planners import PRMStarPlanner\nplanner = PRMStarPlanner(config)\ndiagram, context = production.easy_cast_and_build(planner.plan_path, with_watcher=True)",
         )
         compile(replacement_tree, filename="<replacement>", mode="exec")
 
@@ -366,10 +366,10 @@ bidirrt_planner = BiRRTPlanner(config=new_config)""",
 
         function_body = replacement_tree.body[1].body
         self.assertEqual(ast.unparse(function_body[0]), "new_config = BiRRTConfig(max_time=10.0)")
-        self.assertEqual(ast.unparse(function_body[1]), "bidirrt_planner = BiRRTPlanner(config=new_config)")
+        self.assertEqual(ast.unparse(function_body[1]), "planner = BiRRTPlanner(config=new_config)")
         self.assertEqual(
             ast.unparse(function_body[2]),
-            "return production.easy_cast_and_build(bidirrt_planner.execute, with_watcher=False)",
+            "return production.easy_cast_and_build(planner.execute, with_watcher=False)",
         )
         compile(replacement_tree, filename="<replacement>", mode="exec")
 
@@ -451,58 +451,33 @@ class TestSharedPlanner(unittest.TestCase):
         ]
         return len(calls), swapped
 
-    def test_a_planner_used_in_two_branches_is_swapped_in_both(self):
+    def test_a_swap_changes_only_what_the_variable_holds(self):
         count, (swapped,) = self.swap("""
 planner = RRTConnectPlanner()
 if show:
     built = production.easy_cast_and_build(planner.plan, with_watcher=True)
 else:
     built = production.easy_cast_and_build(planner.plan)
-""")
-        self.assertEqual(count, 1)
-        self.assertIn("easy_cast_and_build(new_planner.plan, with_watcher=True)", swapped)
-        self.assertIn("easy_cast_and_build(new_planner.plan)", swapped)
-        self.assertNotIn("RRTConnectPlanner", swapped)
-        self.assertNotIn("planner = new_planner", swapped)  # nothing else uses it
-
-    def test_functions_with_their_own_planner_have_two_cast_members(self):
-        count, swapped = self.swap("""
-def first(production):
-    planner = RRTConnectPlanner(1)
-    return production.easy_cast_and_build(planner.plan)
-
-def second(production):
-    planner = RRTConnectPlanner(2)
-    return production.easy_cast_and_build(planner.plan)
-""")
-        self.assertEqual(count, 2)
-        for source, kept in zip(swapped, ("RRTConnectPlanner(2)", "RRTConnectPlanner(1)")):
-            functions = {node.name: ast.unparse(node) for node in ast.parse(source).body
-                         if isinstance(node, ast.FunctionDef)}
-            changed = [text for text in functions.values() if "NewPlanner()" in text]
-            self.assertEqual(len(changed), 1)
-            self.assertIn("easy_cast_and_build(new_planner.plan)", changed[0])
-            self.assertIn(kept, source)
-
-    def test_functions_that_share_a_module_planner_have_one_cast_member(self):
-        count, (swapped,) = self.swap("""
-planner = RRTConnectPlanner()
-def first():
-    return production.easy_cast_and_build(planner.plan)
-def second():
-    return production.easy_cast_and_build(planner.plan)
-""")
-        self.assertEqual(count, 1)
-        self.assertEqual(swapped.count("easy_cast_and_build(new_planner.plan)"), 2)
-
-    def test_a_planner_used_elsewhere_keeps_its_name(self):
-        count, (swapped,) = self.swap("""
-planner = RRTConnectPlanner()
-built = production.easy_cast_and_build(planner.plan)
 print(planner.config)
 """)
         self.assertEqual(count, 1)
-        self.assertIn("new_planner = NewPlanner()\nplanner = new_planner\n", swapped)
+        self.assertEqual(
+            swapped,
+            """from planners import NewPlanner
+planner = NewPlanner()
+if show:
+    built = production.easy_cast_and_build(planner.plan, with_watcher=True)
+else:
+    built = production.easy_cast_and_build(planner.plan)
+print(planner.config)""",
+        )
+
+    def test_other_variables_of_the_assignment_get_the_alternative_too(self):
+        _, (swapped,) = self.swap("""
+backup = planner = RRTConnectPlanner()
+built = production.easy_cast_and_build(planner.plan)
+""")
+        self.assertIn("planner = NewPlanner()\nbackup = planner\n", swapped)
 
 
 class TestWhichPlannerABuildUses(unittest.TestCase):
@@ -541,16 +516,107 @@ class TestWhichPlannerABuildUses(unittest.TestCase):
             for call in manager.find_easy_cast_and_build_calls(tree)
         ]
 
-    def test_each_definition_of_a_planner_is_its_own_target(self):
-        self.assertEqual(
-            self.builds("""
+    def test_every_planner_a_variable_is_given_is_swapped(self):
+        for source in (
+            """
 planner = RRTConnectPlanner("first")
 production.easy_cast_and_build(planner.plan)
 planner = RRTConnectPlanner("second")
 production.easy_cast_and_build(planner.plan)
+""",
+            # Used by a function that runs between the two
+            """
+planner = RRTConnectPlanner("first")
+def build():
+    production.easy_cast_and_build(planner.plan)
+build()
+planner = RRTConnectPlanner("second")
+build()
+""",
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(self.builds(source), [["first", "second"], ["new", "new"]])
+
+    def test_a_planner_constructed_in_each_branch_is_swapped_in_both(self):
+        for fast in (True, False):
+            with self.subTest(fast=fast):
+                original, swapped = self.builds(f"""
+if {fast}:
+    planner = RRTConnectPlanner("fast")
+else:
+    planner = RRTConnectPlanner("slow")
+production.easy_cast_and_build(planner.plan)
+""")
+                self.assertEqual(original, ["fast" if fast else "slow"])
+                self.assertEqual(swapped, ["new"])
+
+    def test_functions_with_their_own_planner_have_two_targets(self):
+        self.assertEqual(
+            self.builds("""
+def first():
+    planner = RRTConnectPlanner("first")
+    production.easy_cast_and_build(planner.plan)
+def second():
+    planner = RRTConnectPlanner("second")
+    production.easy_cast_and_build(planner.plan)
+first()
+second()
 """),
             [["first", "second"], ["new", "second"], ["first", "new"]],
         )
+
+    def test_a_parameter_that_is_given_a_planner_later(self):
+        self.assertEqual(
+            self.builds("""
+def build(planner):
+    production.easy_cast_and_build(planner.plan)
+    planner = RRTConnectPlanner("own")
+    production.easy_cast_and_build(planner.plan)
+build(RRTConnectPlanner("argument"))
+"""),
+            [["argument", "own"], ["argument", "new"]],
+        )
+
+    def test_a_nonlocal_planner_is_the_outer_functions(self):
+        self.assertEqual(
+            self.builds("""
+def outer():
+    planner = RRTConnectPlanner("outer")
+    def inner():
+        nonlocal planner
+        production.easy_cast_and_build(planner.plan)
+    inner()
+outer()
+"""),
+            [["outer"], ["new"]],
+        )
+
+    def test_a_comprehensions_variable_is_its_own(self):
+        self.assertEqual(
+            self.builds("""
+planner = RRTConnectPlanner("module")
+def build():
+    [planner for planner in ()]
+    production.easy_cast_and_build(planner.plan)
+    [production.easy_cast_and_build(planner.plan) for planner in [RRTConnectPlanner("item")]]
+build()
+"""),
+            [["module", "item"], ["new", "item"]],
+        )
+
+    def test_a_swapped_planner_is_still_a_target(self):
+        # Several swaps in one case look the targets up again after each one
+        manager = BromRestagingManager(output_dir=Path("unused"))
+        tree = ast.parse("""
+def setup():
+    global planner
+    planner = RRTConnectPlanner()
+def build():
+    production.easy_cast_and_build(planner.plan)
+""")
+        (call,) = manager.find_easy_cast_and_build_calls(tree)
+        swapped = manager.replace_cast_member_in_ast(tree, call, get_alternatives_for_type("motion_planning_rrt")[1])
+        self.assertEqual(len(manager.find_easy_cast_and_build_calls(swapped)), 1)
 
     def test_a_default_argument_uses_the_planner_outside_its_function(self):
         self.assertEqual(
@@ -717,8 +783,8 @@ diagram, context = production.easy_cast_and_build(planner.plan, with_watcher=Tru
             self.assertEqual([path.name for path in output_files], ["source_first.py", "source_second.py"])
             self.assertTrue(all(path.is_file() for path in output_files))
             self.assertEqual(source_file.read_text(), source_code)
-            self.assertIn("first_planner.plan", output_files[0].read_text())
-            self.assertIn("second_planner.plan_path", output_files[1].read_text())
+            self.assertIn("planner = FirstPlanner()", output_files[0].read_text())
+            self.assertIn("easy_cast_and_build(planner.plan_path", output_files[1].read_text())
             self.assertTrue(all(ast.parse(path.read_text()) for path in output_files))
 
     def test_generates_default_variants_for_real_chem_lab_fixture(self):

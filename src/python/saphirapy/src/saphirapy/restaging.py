@@ -175,7 +175,9 @@ def _own_nodes(scope: ast.AST) -> Iterator[ast.AST]:
     while pending:
         node = pending.pop()
         yield node
-        if not isinstance(node, (*_FUNCTIONS, ast.ClassDef)):
+        if isinstance(node, ast.comprehension):
+            pending.extend([node.iter, *node.ifs])  # its target is the comprehension's own
+        elif not isinstance(node, (*_FUNCTIONS, ast.ClassDef)):
             pending.extend(ast.iter_child_nodes(node))
 
 
@@ -241,10 +243,11 @@ class BromRestagingManager:
 
     def find_easy_cast_and_build_calls(self, tree: ast.AST) -> List[CastCallReference]:
         """
-        Find supported ``easy_cast_and_build()`` calls in ``tree``. Calls of one production that
-        share a cast member are one reference; see ``CastCallReference.other_node_paths``.
+        Find the cast members given to supported ``easy_cast_and_build()`` calls in ``tree``, by
+        the variable that holds each one (``planner`` in ``planner.plan``). Calls of one production
+        that use the same variable are one reference.
         """
-        cast_calls: List[CastCallReference] = []
+        cast_calls: Dict[Any, CastCallReference] = {}
 
         for node, node_path in self._iter_nodes_with_paths(tree):
             if not isinstance(node, ast.Call):
@@ -261,52 +264,61 @@ class BromRestagingManager:
             if base_variable_name is None:
                 continue
 
-            instantiation_node, instantiation_node_path = self._find_reaching_instantiation(
-                tree, base_variable_name, node_path
+            scope = self._binding_scope(tree, base_variable_name, node_path)
+            key = (node.func.value.id, base_variable_name, tuple(scope))
+            if key in cast_calls:
+                cast_calls[key].other_node_paths.append(node_path)
+                continue
+
+            instantiations = self._instantiations_of(tree, base_variable_name, scope)
+            if not instantiations:
+                continue
+            (instantiation_node, instantiation_node_path, algorithm_type), *others = instantiations
+
+            call_kwargs = {keyword.arg: keyword.value for keyword in node.keywords if keyword.arg}
+            cast_calls[key] = CastCallReference(
+                production_var=node.func.value.id,
+                cast_member_arg_index=0,
+                cast_member_expr=ast.unparse(cast_member_arg),
+                cast_member_type=algorithm_type,
+                base_variable_name=base_variable_name,
+                instantiation_node=instantiation_node,
+                instantiation_node_path=instantiation_node_path,
+                call_args=node.args,
+                call_kwargs=call_kwargs,
+                node=node,
+                node_path=node_path,
+                other_instantiation_paths=[
+                    path for _, path, other_type in others if other_type == algorithm_type
+                ],
             )
-            if instantiation_node is None or instantiation_node_path is None:
-                continue
 
-            shared = next(
-                (
-                    call
-                    for call in cast_calls
-                    if call.instantiation_node is instantiation_node
-                    and call.production_var == node.func.value.id
-                ),
-                None,
-            )
-            if shared is not None:
-                shared.other_node_paths.append(node_path)
-                continue
+        return list(cast_calls.values())
 
-            class_name = self._extract_class_name_from_instantiation(instantiation_node)
-            if class_name is None:
+    def _instantiations_of(
+        self, tree: ast.AST, variable_name: str, scope: NodePath
+    ) -> List[Tuple[ast.Assign, NodePath, Optional[str]]]:
+        """
+        The assignments that construct what the variable of ``scope`` holds, such as
+        ``planner = RRTConnectPlanner()``, each with its path and algorithm type. Those of a known
+        type come first. Empty if the variable gets its value another way, such as a parameter.
+        """
+        found = []
+        for node, node_path in self._iter_nodes_with_paths(tree):
+            if not isinstance(node, ast.Assign) or not any(
+                isinstance(target, ast.Name) and target.id == variable_name
+                for target in node.targets
+            ):
                 continue
-
+            class_name = self._extract_class_name_from_instantiation(node)
+            if class_name is None or self._binding_scope(tree, variable_name, node_path) != scope:
+                continue
             try:
                 algorithm_type = identify_algorithm_type(class_name)
             except ValueError:
                 algorithm_type = None
-
-            call_kwargs = {keyword.arg: keyword.value for keyword in node.keywords if keyword.arg}
-            cast_calls.append(
-                CastCallReference(
-                    production_var=node.func.value.id,
-                    cast_member_arg_index=0,
-                    cast_member_expr=ast.unparse(cast_member_arg),
-                    cast_member_type=algorithm_type,
-                    base_variable_name=base_variable_name,
-                    instantiation_node=instantiation_node,
-                    instantiation_node_path=instantiation_node_path,
-                    call_args=node.args,
-                    call_kwargs=call_kwargs,
-                    node=node,
-                    node_path=node_path,
-                )
-            )
-
-        return cast_calls
+            found.append((node, node_path, algorithm_type))
+        return sorted(found, key=lambda item: item[2] is None)
 
     def _extract_base_variable(self, expression: ast.expr) -> Optional[str]:
         """Return the leftmost variable of a name or attribute expression."""
@@ -319,72 +331,26 @@ class BromRestagingManager:
     def _find_variable_instantiation(
         self, tree: ast.AST, variable_name: str
     ) -> Tuple[Optional[ast.Assign], Optional[NodePath]]:
-        """Return the first assignment to ``variable_name``, when present."""
-        for node, node_path in self._assignments_to(tree, variable_name):
-            return node, node_path
+        """Return the assignment that defines ``variable_name``, when present."""
+        for node, node_path in self._iter_nodes_with_paths(tree):
+            if not isinstance(node, ast.Assign):
+                continue
+            if any(isinstance(target, ast.Name) and target.id == variable_name for target in node.targets):
+                return node, node_path
         return None, None
 
-    def _assignments_to(
-        self, tree: ast.AST, variable_name: str
-    ) -> Iterator[Tuple[ast.Assign, NodePath]]:
-        for node, node_path in self._iter_nodes_with_paths(tree):
-            if isinstance(node, ast.Assign) and any(
-                isinstance(target, ast.Name) and target.id == variable_name
-                for target in node.targets
-            ):
-                yield node, node_path
-
-    def _find_reaching_instantiation(
-        self, tree: ast.AST, variable_name: str, used_at: NodePath
-    ) -> Tuple[Optional[ast.Assign], Optional[NodePath]]:
-        """
-        Return the assignment that gives ``variable_name`` its value at ``used_at``, the path of a
-        node that uses it, by Python's scoping rules. None if the variable gets its value another
-        way there, such as from a function's parameter.
-        """
-        scope = self._binding_scope(tree, variable_name, used_at)
-        assignments = [
-            (node, node_path)
-            for node, node_path in self._assignments_to(tree, variable_name)
-            if self._binding_scope(tree, variable_name, node_path) == scope
-        ]
-        if not assignments:
-            return None, None
-        if self._innermost_function(tree, used_at) != scope:
-            return assignments[-1]  # used in a function called later, so after all of them
-
-        def runs_before(node_path: NodePath) -> bool:
-            """Whether the assignment is earlier in a block that contains the use."""
-            field_name, index = node_path[-1]
-            depth = len(node_path) - 1
-            return (
-                node_path[:-1] == used_at[:depth]
-                and used_at[depth][0] == field_name
-                and index < used_at[depth][1]
-            )
-
-        before = [item for item in assignments if runs_before(item[1])]
-        if not before:
-            return assignments[0]
-        # The closest one: in the innermost block, then the latest there
-        return max(before, key=lambda item: (len(item[1]), item[1][-1][1]))
-
-    def _innermost_function(self, tree: ast.AST, node_path: NodePath) -> NodePath:
-        """The path of the innermost function whose body contains a node, or the module's (empty)
-        path. A function's decorators and defaults are outside it."""
-        for length in range(len(node_path) - 1, 0, -1):
-            if isinstance(self._node_at_path(tree, node_path[:length]), _FUNCTIONS) and (
-                node_path[length][0] == "body"
-            ):
-                return node_path[:length]
-        return []
-
     def _binding_scope(self, tree: ast.AST, name: str, node_path: NodePath) -> NodePath:
-        """The path of the function or class whose variable ``name`` is at a node, or the module's
-        (empty) path."""
+        """The path of the function, class or comprehension whose variable ``name`` is at a node,
+        by Python's scoping rules, or the module's (empty) path."""
         in_function = False
         for length in range(len(node_path) - 1, 0, -1):
             scope = self._node_at_path(tree, node_path[:length])
+            if any(
+                _binds(node, name)
+                for generator in getattr(scope, "generators", [])
+                for node in ast.walk(generator.target)
+            ):
+                return node_path[:length]
             if not isinstance(scope, (*_FUNCTIONS, ast.ClassDef)) or node_path[length][0] != "body":
                 continue
             if isinstance(scope, ast.ClassDef) and in_function:
@@ -416,60 +382,69 @@ class BromRestagingManager:
         new_cast_option: CastMemberOption,
     ) -> ast.AST:
         """
-        Replace one detected cast member with a registered alternative, in every build call that
-        uses it. If the script uses its variable elsewhere, the variable holds the alternative.
+        Replace one detected cast member with a registered alternative.
+
+        The alternative is constructed where the script constructs the original, in the same
+        variable, so whatever uses the variable gets the alternative. A build call changes only if
+        the alternative's method has another name.
         """
         out = deepcopy(tree)
+        variable = cast_ref.base_variable_name
 
-        call_nodes = [
-            self._node_at_path(out, node_path)
-            for node_path in (cast_ref.node_path, *cast_ref.other_node_paths)
-        ]
-        for call_node in call_nodes:
+        for node_path in (cast_ref.node_path, *cast_ref.other_node_paths):
+            call_node = self._node_at_path(out, node_path)
             if not isinstance(call_node, ast.Call):
                 raise ValueError("The cast call path no longer resolves to an ast.Call.")
             if cast_ref.cast_member_arg_index >= len(call_node.args):
                 raise ValueError("The cast call no longer contains the recorded cast member argument.")
-
-        instantiation_node = self._node_at_path(out, cast_ref.instantiation_node_path)
-        if not isinstance(instantiation_node, ast.Assign):
-            raise ValueError("The instantiation path no longer resolves to an ast.Assign.")
-        old_class_name = self._extract_class_name_from_instantiation(instantiation_node)
-
-        old_variable = cast_ref.base_variable_name
-        instantiation_path = cast_ref.instantiation_node_path
-        option_in_calls = new_cast_option
-        if self._binding_scope(out, old_variable, instantiation_path) != self._innermost_function(
-            out, instantiation_path
-        ):
-            # A function assigns the variable of a scope around it (``global planner``). The new
-            # variable would be the function's own, so the calls keep the one they can see.
-            option_in_calls = replace(new_cast_option, variable_name=old_variable)
-        for call_node in call_nodes:
             call_node.args[cast_ref.cast_member_arg_index] = ast.parse(
-                option_in_calls.cast_member_expression(), mode="eval"
+                replace(new_cast_option, variable_name=variable).cast_member_expression(),
+                mode="eval",
             ).body
 
-        new_instantiation_nodes = self._parse_code_to_ast(new_cast_option.instantiation_code)
-        if old_variable != new_cast_option.variable_name and any(
-            isinstance(node, ast.Name)
-            and node.id == old_variable
-            and isinstance(node.ctx, ast.Load)
-            for node in ast.walk(out)
+        instantiation_paths = [cast_ref.instantiation_node_path, *cast_ref.other_instantiation_paths]
+        instantiation_nodes = [self._node_at_path(out, path) for path in instantiation_paths]
+        if not all(isinstance(node, ast.Assign) for node in instantiation_nodes):
+            raise ValueError("The instantiation path no longer resolves to an ast.Assign.")
+        old_class_names = [
+            self._extract_class_name_from_instantiation(node) for node in instantiation_nodes
+        ]
+        # Last first: replacing a statement moves the ones after it
+        for path in sorted(
+            instantiation_paths,
+            key=lambda path: [(field, -1 if index is None else index) for field, index in path],
+            reverse=True,
         ):
-            new_instantiation_nodes += self._parse_code_to_ast(
-                f"{old_variable} = {new_cast_option.variable_name}"
+            self._replace_statement_at_path(
+                out, path, self._construct_in(self._node_at_path(out, path), variable, new_cast_option)
             )
-        self._replace_statement_at_path(
-            out,
-            cast_ref.instantiation_node_path,
-            new_instantiation_nodes,
-        )
         self._add_imports_from_option(out, new_cast_option)
-        if old_class_name is not None:
-            self._remove_unused_import(out, old_class_name)
+        for old_class_name in old_class_names:
+            if old_class_name is not None:
+                self._remove_unused_import(out, old_class_name)
 
         return ast.fix_missing_locations(out)
+
+    def _construct_in(
+        self, original: ast.Assign, variable: str, option: CastMemberOption
+    ) -> List[ast.stmt]:
+        """``option``'s instantiation code, with its variable named ``variable``, for the place of
+        ``original``. Other variables that ``original`` assigns (``a = planner = ...``) get it too."""
+        statements = self._parse_code_to_ast(option.instantiation_code)
+        for statement in statements:
+            for node in ast.walk(statement):
+                if isinstance(node, ast.Name) and node.id == option.variable_name:
+                    node.id = variable
+        others = [
+            target
+            for target in original.targets
+            if not (isinstance(target, ast.Name) and target.id == variable)
+        ]
+        if others:
+            statements.append(
+                ast.Assign(targets=others, value=ast.Name(id=variable, ctx=ast.Load()))
+            )
+        return statements
 
     # ---------- performers given for a role ----------
 

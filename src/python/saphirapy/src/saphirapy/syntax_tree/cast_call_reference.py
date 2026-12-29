@@ -8,10 +8,12 @@ NodePath = List[Tuple[str, Optional[int]]]
 @dataclass
 class CastCallReference:
     """
-    Reference to a supported ``easy_cast_and_build()`` AST call.
+    Reference to the cast member of a supported ``easy_cast_and_build()`` AST call: the variable
+    that holds it, where the script constructs it, and the calls that use it.
 
-    ``other_node_paths`` are the production's other build calls that use the same cast member,
-    such as one in each branch of an ``if``. It is one actor, so a swap replaces it in all of them.
+    A variable is one actor. ``other_node_paths`` are the production's other build calls that use
+    it, and ``other_instantiation_paths`` the other places that construct it, such as one in each
+    branch of an ``if``. A swap covers them all.
     """
 
     production_var: str
@@ -26,3 +28,4 @@ class CastCallReference:
     node: ast.Call
     node_path: NodePath
     other_node_paths: List[NodePath] = field(default_factory=list)
+    other_instantiation_paths: List[NodePath] = field(default_factory=list)
