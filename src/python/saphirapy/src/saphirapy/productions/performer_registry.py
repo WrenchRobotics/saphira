@@ -143,7 +143,7 @@ class CuratedPerformer:
         """
         variable = self.variable_name()
         extra = "".join(
-            f"    {argument.format(production=production_var)},\n"
+            f"    {argument.replace('{production}', production_var)},\n"
             for argument in self.extra_arguments
         )
         code = (
