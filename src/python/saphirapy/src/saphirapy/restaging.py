@@ -55,9 +55,9 @@ def production_role_parameters(production_class: type) -> Dict[str, str]:
     fills.
 
     brom_drake 1.3.3 and later declare this on each production (``role_parameters``, read
-    through the catalog). For an older brom_drake, or a production outside the catalog, it falls
-    back to the naming convention in ``ROLE_PARAMETERS``, keeping only the roles the production
-    lists.
+    through the catalog). For an older brom_drake, it falls back to the naming convention in
+    ``ROLE_PARAMETERS``, keeping only the roles the production lists. A production outside the
+    catalog has none, so its ``easy_cast_and_build`` arguments get no role swaps.
     """
     from brom_drake.productions.catalog import get_production_info
 
