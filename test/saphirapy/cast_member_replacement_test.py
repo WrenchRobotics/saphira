@@ -427,6 +427,84 @@ diagram, context = production.easy_cast_and_build(planner.plan)
             self.manager.replace_cast_member_in_ast(source_tree, reference, option)
 
 
+class TestSharedPlanner(unittest.TestCase):
+    """A planner that several build calls use is one cast member, swapped in all of them."""
+
+    OPTION = CastMemberOption(
+        name="new",
+        import_statements=["from planners import NewPlanner"],
+        instantiation_code="new_planner = NewPlanner()",
+        variable_name="new_planner",
+        method_to_call="plan",
+    )
+
+    def setUp(self):
+        self.manager = BromRestagingManager(output_dir=Path("unused"))
+
+    def swap(self, source):
+        """The number of cast members in ``source``, and it with each one swapped."""
+        tree = ast.parse(source)
+        calls = self.manager.find_easy_cast_and_build_calls(tree)
+        swapped = [
+            ast.unparse(self.manager.replace_cast_member_in_ast(tree, call, self.OPTION))
+            for call in calls
+        ]
+        return len(calls), swapped
+
+    def test_a_planner_used_in_two_branches_is_swapped_in_both(self):
+        count, (swapped,) = self.swap("""
+planner = RRTConnectPlanner()
+if show:
+    built = production.easy_cast_and_build(planner.plan, with_watcher=True)
+else:
+    built = production.easy_cast_and_build(planner.plan)
+""")
+        self.assertEqual(count, 1)
+        self.assertIn("easy_cast_and_build(new_planner.plan, with_watcher=True)", swapped)
+        self.assertIn("easy_cast_and_build(new_planner.plan)", swapped)
+        self.assertNotIn("RRTConnectPlanner", swapped)
+        self.assertNotIn("planner = new_planner", swapped)  # nothing else uses it
+
+    def test_functions_with_their_own_planner_have_two_cast_members(self):
+        count, swapped = self.swap("""
+def first(production):
+    planner = RRTConnectPlanner(1)
+    return production.easy_cast_and_build(planner.plan)
+
+def second(production):
+    planner = RRTConnectPlanner(2)
+    return production.easy_cast_and_build(planner.plan)
+""")
+        self.assertEqual(count, 2)
+        for source, kept in zip(swapped, ("RRTConnectPlanner(2)", "RRTConnectPlanner(1)")):
+            functions = {node.name: ast.unparse(node) for node in ast.parse(source).body
+                         if isinstance(node, ast.FunctionDef)}
+            changed = [text for text in functions.values() if "NewPlanner()" in text]
+            self.assertEqual(len(changed), 1)
+            self.assertIn("easy_cast_and_build(new_planner.plan)", changed[0])
+            self.assertIn(kept, source)
+
+    def test_functions_that_share_a_module_planner_have_one_cast_member(self):
+        count, (swapped,) = self.swap("""
+planner = RRTConnectPlanner()
+def first():
+    return production.easy_cast_and_build(planner.plan)
+def second():
+    return production.easy_cast_and_build(planner.plan)
+""")
+        self.assertEqual(count, 1)
+        self.assertEqual(swapped.count("easy_cast_and_build(new_planner.plan)"), 2)
+
+    def test_a_planner_used_elsewhere_keeps_its_name(self):
+        count, (swapped,) = self.swap("""
+planner = RRTConnectPlanner()
+built = production.easy_cast_and_build(planner.plan)
+print(planner.config)
+""")
+        self.assertEqual(count, 1)
+        self.assertIn("new_planner = NewPlanner()\nplanner = new_planner\n", swapped)
+
+
 class TestCastMemberRegistry(unittest.TestCase):
     """Test Phase 4: The built-in alternative registry."""
 

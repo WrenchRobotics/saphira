@@ -1,5 +1,5 @@
 import ast
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
 NodePath = List[Tuple[str, Optional[int]]]
@@ -7,7 +7,12 @@ NodePath = List[Tuple[str, Optional[int]]]
 
 @dataclass
 class CastCallReference:
-    """Reference to a supported ``easy_cast_and_build()`` AST call."""
+    """
+    Reference to a supported ``easy_cast_and_build()`` AST call.
+
+    ``other_node_paths`` are the production's other build calls that use the same cast member,
+    such as one in each branch of an ``if``. It is one actor, so a swap replaces it in all of them.
+    """
 
     production_var: str
     cast_member_arg_index: int
@@ -20,3 +25,4 @@ class CastCallReference:
     call_kwargs: Dict[str, ast.expr]
     node: ast.Call
     node_path: NodePath
+    other_node_paths: List[NodePath] = field(default_factory=list)

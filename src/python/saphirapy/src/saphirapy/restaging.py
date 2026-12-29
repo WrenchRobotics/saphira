@@ -207,7 +207,10 @@ class BromRestagingManager:
         return node
 
     def find_easy_cast_and_build_calls(self, tree: ast.AST) -> List[CastCallReference]:
-        """Find supported ``easy_cast_and_build()`` calls in ``tree``."""
+        """
+        Find supported ``easy_cast_and_build()`` calls in ``tree``. Calls of one production that
+        share a cast member are one reference; see ``CastCallReference.other_node_paths``.
+        """
         cast_calls: List[CastCallReference] = []
 
         for node, node_path in self._iter_nodes_with_paths(tree):
@@ -226,9 +229,22 @@ class BromRestagingManager:
                 continue
 
             instantiation_node, instantiation_node_path = self._find_variable_instantiation(
-                tree, base_variable_name
+                tree, base_variable_name, used_at=node_path
             )
             if instantiation_node is None or instantiation_node_path is None:
+                continue
+
+            shared = next(
+                (
+                    call
+                    for call in cast_calls
+                    if call.instantiation_node is instantiation_node
+                    and call.production_var == node.func.value.id
+                ),
+                None,
+            )
+            if shared is not None:
+                shared.other_node_paths.append(node_path)
                 continue
 
             class_name = self._extract_class_name_from_instantiation(instantiation_node)
@@ -268,15 +284,41 @@ class BromRestagingManager:
         return None
 
     def _find_variable_instantiation(
-        self, tree: ast.AST, variable_name: str
+        self, tree: ast.AST, variable_name: str, used_at: Optional[NodePath] = None
     ) -> Tuple[Optional[ast.Assign], Optional[NodePath]]:
-        """Return the assignment that defines ``variable_name``, when present."""
-        for node, node_path in self._iter_nodes_with_paths(tree):
-            if not isinstance(node, ast.Assign):
-                continue
-            if any(isinstance(target, ast.Name) and target.id == variable_name for target in node.targets):
-                return node, node_path
-        return None, None
+        """
+        Return the assignment that defines ``variable_name``, when present. With ``used_at``, the
+        path of a node that uses it, prefer the innermost function around that node, since
+        another function's variable of the same name is a different one.
+        """
+        assignments = [
+            (node, node_path)
+            for node, node_path in self._iter_nodes_with_paths(tree)
+            if isinstance(node, ast.Assign)
+            and any(isinstance(target, ast.Name) and target.id == variable_name for target in node.targets)
+        ]
+        if not assignments:
+            return None, None
+        if used_at is not None:
+            for length in range(len(used_at), -1, -1):
+                scope = used_at[:length]
+                if length and not isinstance(
+                    self._node_at_path(tree, scope), (ast.FunctionDef, ast.AsyncFunctionDef)
+                ):
+                    continue
+                for node, node_path in assignments:
+                    if self._function_path(tree, node_path) == scope:
+                        return node, node_path
+        return assignments[0]
+
+    def _function_path(self, tree: ast.AST, node_path: NodePath) -> NodePath:
+        """The path of the innermost function around a node, or the module's (empty) path."""
+        for length in range(len(node_path) - 1, 0, -1):
+            if isinstance(
+                self._node_at_path(tree, node_path[:length]), (ast.FunctionDef, ast.AsyncFunctionDef)
+            ):
+                return node_path[:length]
+        return []
 
     def _extract_class_name_from_instantiation(self, assignment: ast.Assign) -> Optional[str]:
         """Return the constructor name for an assignment such as ``planner = Planner()``."""
@@ -294,26 +336,43 @@ class BromRestagingManager:
         cast_ref: CastCallReference,
         new_cast_option: CastMemberOption,
     ) -> ast.AST:
-        """Replace one detected cast member with a registered alternative."""
+        """
+        Replace one detected cast member with a registered alternative, in every build call that
+        uses it. If the script uses its variable elsewhere, the variable holds the alternative.
+        """
         out = deepcopy(tree)
 
-        call_node = self._node_at_path(out, cast_ref.node_path)
-        if not isinstance(call_node, ast.Call):
-            raise ValueError("The cast call path no longer resolves to an ast.Call.")
-        if cast_ref.cast_member_arg_index >= len(call_node.args):
-            raise ValueError("The cast call no longer contains the recorded cast member argument.")
+        call_nodes = [
+            self._node_at_path(out, node_path)
+            for node_path in (cast_ref.node_path, *cast_ref.other_node_paths)
+        ]
+        for call_node in call_nodes:
+            if not isinstance(call_node, ast.Call):
+                raise ValueError("The cast call path no longer resolves to an ast.Call.")
+            if cast_ref.cast_member_arg_index >= len(call_node.args):
+                raise ValueError("The cast call no longer contains the recorded cast member argument.")
 
         instantiation_node = self._node_at_path(out, cast_ref.instantiation_node_path)
         if not isinstance(instantiation_node, ast.Assign):
             raise ValueError("The instantiation path no longer resolves to an ast.Assign.")
         old_class_name = self._extract_class_name_from_instantiation(instantiation_node)
 
-        cast_member_expression = ast.parse(
-            new_cast_option.cast_member_expression(), mode="eval"
-        ).body
-        call_node.args[cast_ref.cast_member_arg_index] = cast_member_expression
+        for call_node in call_nodes:
+            call_node.args[cast_ref.cast_member_arg_index] = ast.parse(
+                new_cast_option.cast_member_expression(), mode="eval"
+            ).body
 
         new_instantiation_nodes = self._parse_code_to_ast(new_cast_option.instantiation_code)
+        old_variable = cast_ref.base_variable_name
+        if old_variable != new_cast_option.variable_name and any(
+            isinstance(node, ast.Name)
+            and node.id == old_variable
+            and isinstance(node.ctx, ast.Load)
+            for node in ast.walk(out)
+        ):
+            new_instantiation_nodes += self._parse_code_to_ast(
+                f"{old_variable} = {new_cast_option.variable_name}"
+            )
         self._replace_statement_at_path(
             out,
             cast_ref.instantiation_node_path,
