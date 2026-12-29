@@ -103,6 +103,42 @@ class MultiSwapTestCase(unittest.TestCase):
         return {actor["role"]: actor["cast_call_index"] for actor in actors}
 
 
+class FirstArgumentAttributeTest(MultiSwapTestCase):
+    """A role's performer passed first as an attribute (``holder.planner``) also looks like a
+    planning algorithm (``planner.plan``); it is one cast target, the role's."""
+
+    def write_call(self, setup, argument):
+        self.script.write_text(
+            "production = FakeOnlineProduction()\n"
+            f"{setup}\n"
+            f"diagram, context = production.easy_cast_and_build({argument}, tracker=None)\n"
+        )
+
+    def test_it_is_listed_once_as_the_role(self):
+        for setup, argument in (
+            ("holder = Holder()", "holder.planner"),
+            # A known algorithm: its alternatives are functions, which cannot fill the role
+            ("rrt = RRTConnectPlanner()", "rrt.performer"),
+        ):
+            with self.subTest(argument=argument):
+                self.write_call(setup, argument)
+                actors = find_alternative_actors_for_production(self.script)
+                self.assertEqual(
+                    [actor["role"] for actor in actors],
+                    ["OnlineMotionPlanner", "JointTrajectoryTracker"],
+                )
+                names = {alt["name"] for actor in actors for alt in actor["alternatives"]}
+                self.assertEqual(names, {"armour"})
+
+    def test_the_planner_and_tracker_can_be_swapped_together(self):
+        self.write_call("holder = Holder()", "holder.planner")
+        swaps = combined_actor_swaps(find_alternative_actors_for_production(self.script))[0]
+        tree = ast.parse(self.script.read_text())
+        manager = BromRestagingManager(output_dir=self.script.parent)
+        out = ast.unparse(apply_actor_swaps(manager, tree, swaps, len(manager.find_cast_targets(tree))))
+        self.assertIn("easy_cast_and_build(saphira_armour_planner, tracker=saphira_armour)", out)
+
+
 class GeneratedCombinationsTest(MultiSwapTestCase):
     def test_each_role_alone_then_both_together(self):
         cases = json.loads(self.outputs()["cast-productions-json"])
