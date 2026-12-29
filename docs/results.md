@@ -24,7 +24,7 @@ A case whose production suggests simulation settings also has `simulation_settin
 
 ## Comparisons
 
-The job summary and PR comment group cases by comparison type: actor cases under **Actor Comparison**, related productions under **Production Comparison**, and start-state cases under **Start-State Comparison**. The start-state table lists the values each case changed, next to the production run under its default conditions. Each changed value is also in the case's `comparison_metadata` as `scenario.<parameter>`. Numbers and choice IDs appear as written (`path_to_object = ycb_009_gelatin_box`), lists and poses as compact JSON, and `null` as `default`.
+The job summary and PR comment group cases by comparison type: actor cases under **Actor Comparison**, where a case that swaps several cast calls names each swap in the Actor row (`planner=armour, tracker=armour`) and lists their cast calls (`0, 1`), and its `comparison_metadata` lists them as `actor-swaps`, with the roles it changed in `roles-changed`; related productions under **Production Comparison**, and start-state cases under **Start-State Comparison**. The start-state table lists the values each case changed, next to the production run under its default conditions. Each changed value is also in the case's `comparison_metadata` as `scenario.<parameter>`. Numbers and choice IDs appear as written (`path_to_object = ycb_009_gelatin_box`), lists and poses as compact JSON, and `null` as `default`.
 
 ## Logs
 

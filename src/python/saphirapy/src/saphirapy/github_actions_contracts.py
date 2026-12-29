@@ -1,8 +1,16 @@
 import ast
+import itertools
 import json
 from pathlib import Path
 from typing import Any, TypedDict
 
+from saphirapy.cast_swaps import (
+    MAX_COMBINED_CAST_CASES,
+    MAX_SWAPS_PER_CASE,
+    combination_problem,
+    combined_variant,
+    swap_label,
+)
 from saphirapy.productions.cast_member_registry import (
     CAST_MEMBER_ALTERNATIVES,
     get_alternatives_for_type,
@@ -159,7 +167,11 @@ def find_alternative_actors_for_production(production_file: Path) -> list[dict[s
                     "role": target.role,
                     "parameter": target.parameter,
                     "alternatives": [
-                        _option_dict(performer.to_option(target.production_var))
+                        {
+                            **_option_dict(performer.to_option(target.production_var)),
+                            # Which argument it fills, so reports can say which role a case changed
+                            "parameter": target.parameter,
+                        }
                         for performer in performers_for_role(target.role)
                         if performer.name != current_name
                     ],
@@ -192,6 +204,72 @@ def find_alternative_actors_for_production(production_file: Path) -> list[dict[s
         )
 
     return actors
+
+
+def combined_actor_swaps(
+    targets: list[dict[str, Any]], limit: int = MAX_COMBINED_CAST_CASES
+) -> list[list[dict[str, Any]]]:
+    """
+    The cases that swap two or more cast targets at once, from
+    ``find_alternative_actors_for_production``: pairs of targets first, then larger groups, up to
+    ``MAX_SWAPS_PER_CASE`` targets and ``limit`` cases in all. Each case takes one alternative for
+    each target in its group; groups that cannot run in one script (see
+    ``cast_swaps.combination_problem``) are left out.
+    """
+    with_alternatives = [target for target in targets if target["alternatives"]]
+    combinations: list[list[dict[str, Any]]] = []
+    for size in range(2, min(len(with_alternatives), MAX_SWAPS_PER_CASE) + 1):
+        for group in itertools.combinations(with_alternatives, size):
+            choices = [
+                [
+                    {"cast_call_index": target["cast_call_index"], **alternative}
+                    for alternative in target["alternatives"]
+                ]
+                for target in group
+            ]
+            for swaps in itertools.product(*choices):
+                if combination_problem(list(swaps)) is not None:
+                    continue
+                combinations.append(list(swaps))
+                if len(combinations) >= limit:
+                    return combinations
+    return combinations
+
+
+def combined_cast_case(production_class: str, swaps: list[dict[str, Any]]) -> dict[str, Any]:
+    """A local cast case that makes all of ``swaps`` in one run."""
+    variant = combined_variant(swaps)
+    ordered = variant if isinstance(variant, list) else [variant]
+    key = "-".join(f"{swap['name']}-{swap['cast_call_index']}" for swap in ordered)
+    return {
+        "production-class": production_class,
+        "actor-variant-json": json.dumps(variant),
+        "cast-production-name": f"actors-{key}",
+        "artifact-name": f"actor-result-{key}",
+        "comparison-metadata-json": json.dumps(swap_metadata(ordered)),
+    }
+
+
+def swap_metadata(swaps: list[dict[str, Any]]) -> dict[str, Any]:
+    """
+    The comparison metadata of a case that makes several swaps: what the Actor and Cast Call
+    columns show (``planner=armour, tracker=armour`` and ``1, 2``), and each swap on its own.
+    """
+    return _comparison_metadata(
+        "actor",
+        actor_name=", ".join(swap_label(swap) for swap in swaps),
+        cast_call_index=", ".join(str(swap["cast_call_index"]) for swap in swaps),
+        actor_swaps=[
+            {
+                "actor-name": swap["name"],
+                "cast-call-index": swap["cast_call_index"],
+                "role": swap.get("role"),
+                "parameter": swap.get("parameter"),
+            }
+            for swap in swaps
+        ],
+        roles_changed=sorted({swap["role"] for swap in swaps if swap.get("role")}),
+    )
 
 
 def build_remote_actor_resolver(production_file: Path) -> ActorResolver:
@@ -252,8 +330,10 @@ def build_cast_production_outputs(
         ]
 
     alternative_actors: list[dict[str, Any]] = []
+    actor_combinations: list[list[dict[str, Any]]] = []
     if include_alternative_actors and detected_production != "UNMAPPED":
-        for actor in find_alternative_actors_for_production(production_file):
+        targets = find_alternative_actors_for_production(production_file)
+        for actor in targets:
             for alternative in actor["alternatives"]:
                 alternative_actors.append(
                     {
@@ -261,6 +341,7 @@ def build_cast_production_outputs(
                         **alternative,
                     }
                 )
+        actor_combinations = combined_actor_swaps(targets)
 
     # The detected production always runs, as the baseline the other cases compare against, even
     # when it has no related productions (GraspSelection1, for example), so conditions cases have
@@ -304,6 +385,9 @@ def build_cast_production_outputs(
             ),
         }
         for actor in alternative_actors
+    )
+    cast_productions.extend(
+        combined_cast_case(detected_production, swaps) for swaps in actor_combinations
     )
     cast_productions = normalize_fanout_cases(cast_productions)
 
