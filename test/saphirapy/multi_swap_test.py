@@ -227,6 +227,18 @@ class GeneratedCombinationsTest(MultiSwapTestCase):
         # Every pair once, and no larger group, of which there are over four million
         self.assertEqual(check.call_count, 100 * 99 // 2)
 
+    def test_the_search_stops_once_it_has_enough_cases(self):
+        compatible = [
+            {"cast_call_index": index, "alternatives": [{"name": f"a{n}"} for n in range(3)]}
+            for index in range(100)
+        ]
+        with patch(
+            "saphirapy.github_actions_contracts.combination_problem", wraps=combination_problem
+        ) as check:
+            self.assertEqual(len(combined_actor_swaps(compatible)), MAX_COMBINED_CAST_CASES)
+        # Not all 44,550 compatible pairs
+        self.assertEqual(check.call_count, MAX_COMBINED_CAST_CASES)
+
     def test_larger_groups_follow_pairs_in_target_order(self):
         targets = [
             {"cast_call_index": index, "alternatives": [{"name": name} for name in names]}
