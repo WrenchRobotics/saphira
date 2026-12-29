@@ -31,10 +31,10 @@ def actor_swaps(actor_variant: Any) -> list[dict[str, Any]]:
 
     :raises ValueError: If it is neither a variant nor a list of variants.
     """
-    if actor_variant is None or actor_variant == "":
-        return []
     if isinstance(actor_variant, str):
-        actor_variant = json.loads(actor_variant)
+        actor_variant = json.loads(actor_variant) if actor_variant else None
+    if actor_variant is None:  # also the JSON text "null"
+        return []
     if isinstance(actor_variant, Mapping):
         return [dict(actor_variant)]
     if isinstance(actor_variant, list) and all(isinstance(swap, Mapping) for swap in actor_variant):

@@ -202,6 +202,8 @@ def normalize_fanout_case(case: dict[str, Any], index: int) -> dict[str, str]:
     actor_variant = case.get("actor-variant-json", "")
     if not isinstance(actor_variant, str):
         actor_variant = json.dumps(actor_variant, sort_keys=True)
+    if actor_variant.strip() == "null":  # no actor, which is empty text everywhere else
+        actor_variant = ""
     scenario = _normalize_scenario(case.get("scenario-json"), index)
 
     case_id = str(case.get("case-id") or case.get("cast-production-name") or "").strip()

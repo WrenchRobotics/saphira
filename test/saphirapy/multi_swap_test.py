@@ -24,10 +24,16 @@ from saphirapy.cast_swaps import (
     swap_label,
 )
 from saphirapy.facade import _case_comparison_metadata
-from saphirapy.fanout import FanoutRemoteError, normalize_fanout_case, prepare_remote_cases
+from saphirapy.fanout import (
+    FanoutRemoteError,
+    case_run_signature,
+    normalize_fanout_case,
+    prepare_remote_cases,
+)
 from saphirapy.github_actions_contracts import (
     build_cast_production_outputs,
     build_remote_actor_resolver,
+    cast_case_status,
     combined_actor_swaps,
     find_alternative_actors_for_production,
     make_swap,
@@ -362,6 +368,18 @@ class RemoteReferencesTest(MultiSwapTestCase):
                 self.assertNotIn("swap.7.actor", metadata)
                 self.assertEqual(metadata.get("description"), (sent or {}).get("description"))
 
+    def test_a_remote_case_may_give_its_actor_as_null(self):
+        (case,), warnings = self.remote(None)
+        self.assertEqual(case["actor-variant-json"], "null")
+        self.assertEqual(warnings, [])
+        self.assertEqual(performers_to_install([case]), [])
+        normalized = normalize_fanout_case(case, 0)
+        self.assertIsNone(_case_comparison_metadata(normalized))
+        # Not a cast: it repeats the baseline, and its failure is the script's
+        plain = normalize_fanout_case({**case, "actor-variant-json": ""}, 0)
+        self.assertEqual(case_run_signature(normalized), case_run_signature(plain))
+        self.assertEqual(cast_case_status("failed", normalized, cast_built=True), "failed")
+
     def test_local_casts_keep_the_metadata_they_were_built_with(self):
         for case in json.loads(self.outputs()["cast-productions-json"]):
             with self.subTest(case=case["cast-production-name"]):
@@ -467,6 +485,7 @@ class SwapHelpersTest(unittest.TestCase):
     def test_actor_swaps_reads_every_shape(self):
         self.assertEqual(actor_swaps(""), [])
         self.assertEqual(actor_swaps(None), [])
+        self.assertEqual(actor_swaps("null"), [])
         self.assertEqual(actor_swaps('{"name": "a"}'), [{"name": "a"}])
         self.assertEqual(actor_swaps([{"name": "a"}, {"name": "b"}]), [{"name": "a"}, {"name": "b"}])
         with self.assertRaises(ValueError):
