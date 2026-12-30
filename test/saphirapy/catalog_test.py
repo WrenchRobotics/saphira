@@ -16,6 +16,7 @@ SUPPORTED = [
     "ChemLab2",
     "CornellTech1",
     "CircleCalibration1",
+    "CornerTracking1",
     "CornellTech2",
     "WarehouseLogistics1",
 ]
@@ -80,6 +81,7 @@ class TestCatalog(unittest.TestCase):
         self.assertEqual(self.by_name["GraspSelection1"]["related"], [])
         self.assertEqual(self.by_name["WarehouseLogistics1"]["related"], [])
         self.assertEqual(self.by_name["CircleCalibration1"]["related"], [])
+        self.assertEqual(self.by_name["CornerTracking1"]["related"], [])
         self.assertEqual(self.by_name["CornellTech2"]["related"], [])
 
     def test_the_other_entries_are_coming_to_saphira(self):

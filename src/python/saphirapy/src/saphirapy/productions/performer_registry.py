@@ -97,6 +97,10 @@ class CuratedPerformer:
         (for example, ``"obstacles=[({production}.obstacle_center, {production}.obstacle_size)]
         if hasattr({production}, 'obstacle_center') else []"``). Keep them production-agnostic:
         cast targets do not say which production class a script uses.
+    productions: tuple of str, optional
+        The productions it is offered in, by name; None for every production with its role. A
+        performer that cannot be built in a production must leave it out here, because a cast
+        that fails before it is built fails the user's run.
     variable: str, optional
         The variable the script's performer is stored in. Defaults to ``saphira_<name>``; give
         performers of different roles that share a name different variables, so both can be
@@ -113,6 +117,7 @@ class CuratedPerformer:
     description: str = ""
     max_time_steps: Mapping[str, float] = field(default_factory=dict)
     extra_arguments: Tuple[str, ...] = field(default_factory=tuple)
+    productions: Optional[Tuple[str, ...]] = None
     variable: Optional[str] = None
 
     @property
@@ -130,6 +135,13 @@ class CuratedPerformer:
         if not self.needs_install:
             return ()
         return (LockedPackage(self.package, self.version, self.sha256), *self.dependencies)
+
+    def runs_in(self, production_name: Optional[str]) -> bool:
+        """
+        Whether it is offered in a production. A production that is not known (None) gets only
+        the performers that run in every one.
+        """
+        return self.productions is None or production_name in self.productions
 
     def variable_name(self) -> str:
         return self.variable or f"saphira_{self.name}"
@@ -173,6 +185,30 @@ CURATED_PERFORMERS: Tuple[CuratedPerformer, ...] = (
         class_names=("InverseDynamicsTracker",),
         description="brom_drake's default tracker: inverse dynamics with PD feedback.",
     ),
+    # These two send joint positions to a simulated servo. They have no class_names on purpose: a
+    # script that casts a PositionCommandTracker with its own command shaper should still be
+    # compared with the servo alone. They are offered only where they are known to work: the servo
+    # refuses arms without motor inertia in their model (CircleCalibration1's default WidowX AI),
+    # and the shaper needs the whole trajectory before the run, which CornellTech2 never has.
+    CuratedPerformer(
+        name="position_command",
+        role="JointTrajectoryTracker",
+        package="brom_drake",
+        description="Sends the desired joint positions to a simulated joint servo.",
+        max_time_steps={"CornerTracking1": 1e-3},
+        productions=("CornerTracking1",),
+    ),
+    CuratedPerformer(
+        name="shaped_position_command",
+        role="JointTrajectoryTracker",
+        package="brom_drake",
+        description=(
+            "Sends a simulated joint servo positions that make up for its lag and friction, "
+            "from a model of the arm."
+        ),
+        max_time_steps={"CornerTracking1": 1e-3},
+        productions=("CornerTracking1",),
+    ),
     CuratedPerformer(
         name="armour",
         role="JointTrajectoryTracker",
@@ -192,9 +228,18 @@ CURATED_PERFORMERS: Tuple[CuratedPerformer, ...] = (
 )
 
 
-def performers_for_role(role: str) -> List[CuratedPerformer]:
-    """The curated performers for ``role`` (a role name), in the list's order."""
-    return [performer for performer in CURATED_PERFORMERS if performer.role == role]
+def performers_for_role(
+    role: str, production_name: Optional[str] = None
+) -> List[CuratedPerformer]:
+    """
+    The curated performers for ``role`` (a role name) that run in ``production_name``, in the
+    list's order. See ``CuratedPerformer.runs_in``.
+    """
+    return [
+        performer
+        for performer in CURATED_PERFORMERS
+        if performer.role == role and performer.runs_in(production_name)
+    ]
 
 
 def get_curated_performer(name: str, role: Optional[str] = None) -> CuratedPerformer:
@@ -222,7 +267,7 @@ def curated_performer_for_class(
         return None if default is None else get_curated_performer(default, role)
     if class_name is None:
         return None
-    for performer in performers_for_role(role):
-        if class_name in performer.class_names:
+    for performer in CURATED_PERFORMERS:
+        if performer.role == role and class_name in performer.class_names:
             return performer
     return None

@@ -142,17 +142,27 @@ def _option_dict(option) -> dict[str, Any]:
     }
 
 
+def _production_name(manager: BromRestagingManager, tree: ast.AST) -> str | None:
+    """The class name of the one production a script builds, or None if that is not clear."""
+    try:
+        instances = manager.find_production_instances(tree)
+    except AssertionError:  # it imports no productions
+        return None
+    return instances[0].production_class.__name__ if len(instances) == 1 else None
+
+
 def find_alternative_actors_for_production(production_file: Path) -> list[dict[str, Any]]:
     """
     Return the registered replacements for each cast target in a production file: the
     planning algorithms passed to ``easy_cast_and_build()`` (looked up by algorithm
     type), then the performers given for a role (looked up by role name in the
-    curated list). ``cast_call_index`` is the target's index in
+    curated list, leaving out those that cannot run in this production). ``cast_call_index`` is the target's index in
     ``BromRestagingManager.find_cast_targets``.
     """
     parsed_tree = ast.parse(production_file.read_text())
     manager = BromRestagingManager(output_dir=production_file.parent)
     actors: list[dict[str, Any]] = []
+    production_name = _production_name(manager, parsed_tree)
 
     for cast_call_index, target in enumerate(manager.find_cast_targets(parsed_tree)):
         if isinstance(target, RoleArgumentReference):
@@ -171,7 +181,7 @@ def find_alternative_actors_for_production(production_file: Path) -> list[dict[s
                     "parameter": target.parameter,
                     "alternatives": [
                         _option_dict(performer.to_option(target.production_var))
-                        for performer in performers_for_role(target.role)
+                        for performer in performers_for_role(target.role, production_name)
                         if performer.name != current_name
                     ],
                 }
