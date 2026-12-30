@@ -91,6 +91,16 @@ class CuratedPerformer:
         name, as the performer's package states it. Saphira runs the performer's cases at no more
         than this, whatever the production suggests (see ``simulation_settings``); brom_drake knows
         only its own performers, so this lives here, with the pinned version it was checked for.
+    extra_arguments: tuple of str
+        More keyword arguments for the performer's factory, as code. ``{production}`` stands for
+        the script's production variable, so an argument can read what the production describes
+        (for example, ``"obstacles=[({production}.obstacle_center, {production}.obstacle_size)]
+        if hasattr({production}, 'obstacle_center') else []"``). Keep them production-agnostic:
+        cast targets do not say which production class a script uses.
+    variable: str, optional
+        The variable the script's performer is stored in. Defaults to ``saphira_<name>``; give
+        performers of different roles that share a name different variables, so both can be
+        cast in one script.
     """
 
     name: str
@@ -102,6 +112,8 @@ class CuratedPerformer:
     class_names: Tuple[str, ...] = field(default_factory=tuple)
     description: str = ""
     max_time_steps: Mapping[str, float] = field(default_factory=dict)
+    extra_arguments: Tuple[str, ...] = field(default_factory=tuple)
+    variable: Optional[str] = None
 
     @property
     def needs_install(self) -> bool:
@@ -120,20 +132,26 @@ class CuratedPerformer:
         return (LockedPackage(self.package, self.version, self.sha256), *self.dependencies)
 
     def variable_name(self) -> str:
-        return f"saphira_{self.name}"
+        return self.variable or f"saphira_{self.name}"
 
     def to_option(self, production_var: str) -> CastMemberOption:
         """
         The code that casts this performer in a script whose production is
         ``production_var``. It builds the performer from the station's controller
-        plant (the arm's nominal model), after the production's scene is ready.
+        plant (the arm's nominal model), after the production's scene is ready, with any
+        ``extra_arguments``.
         """
         variable = self.variable_name()
+        extra = "".join(
+            f"    {argument.replace('{production}', production_var)},\n"
+            for argument in self.extra_arguments
+        )
         code = (
             f"getattr({production_var}, 'prepare_scene', lambda: None)()\n"
             f"{variable} = load_performer_factory({self.role!r}, {self.name!r})(\n"
             f"    {production_var}.station.controller_plant,\n"
             f"    {production_var}.station.controller_arm,\n"
+            f"{extra}"
             ")"
         )
         return CastMemberOption(
