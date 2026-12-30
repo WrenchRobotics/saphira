@@ -41,7 +41,11 @@ TIMEOUT_EXIT_CODE = 124
 # too expensive for the task. They are reported but, unlike "failed", do not fail the run.
 SIMULATION_OUTCOME_STATUSES = frozenset({"timed-out"})
 # The comparison types the PR comment groups results by.
-COMPARISON_TYPES = frozenset({"actor", "production", CONDITIONS_COMPARISON_TYPE, "unmapped"})
+# "simulation" cases are internal (staging-only); see saphirapy.simulation_variants.
+SIMULATION_COMPARISON_TYPE = "simulation"
+COMPARISON_TYPES = frozenset(
+    {"actor", "production", CONDITIONS_COMPARISON_TYPE, SIMULATION_COMPARISON_TYPE, "unmapped"}
+)
 
 
 def case_status(exit_code: Any, simulation_outcome: Any = None) -> str:
@@ -713,6 +717,56 @@ def _append_conditions_table(
     )
 
 
+def _append_simulation_section(lines, rows, simulation_rows, result_values) -> None:
+    """
+    The simulation variants beside their seeds: each seed case at the time step it ran with,
+    then its variants, so a metric that moves with the time step stands out.
+    """
+    if not simulation_rows:
+        return
+    by_production = {row["production"]: row for row in rows}
+    ordered: list[tuple[str, ResultRecord]] = []
+    for row in simulation_rows:
+        seed_name = str(row["comparison_metadata"].get("seed-production") or "")
+        seed = by_production.get(seed_name)
+        if seed is not None and all(seed is not entry for _, entry in ordered):
+            ordered.append((seed_name, seed))
+        ordered.append((seed_name, row))
+    metric_names = _metric_names([row for _, row in ordered])
+    table_rows = []
+    for seed_name, row in ordered:
+        if row["comparison_type"] == SIMULATION_COMPARISON_TYPE:
+            step = row["comparison_metadata"].get("time-step")
+        else:
+            step = (row.get("simulation_settings") or {}).get("time_step", {}).get("value")
+        table_rows.append(
+            [
+                seed_name.replace("|", "\\|"),
+                # A seed with no suggested step ran at the production's own default
+                "default" if step is None else f"{float(step):g}",
+                row["production"].replace("|", "\\|"),
+                row["exit_code"],
+                row["duration_seconds"],
+                row["status"],
+                *result_values(row, metric_names),
+            ]
+        )
+    _append_transposed_results_table(
+        lines,
+        "#### Simulation Comparison",
+        [
+            "Seed",
+            "Time step (s)",
+            "Cast Production",
+            "Exit Code",
+            "Duration (s)",
+            "Status",
+            *_metric_headers([row for _, row in ordered], metric_names),
+        ],
+        table_rows,
+    )
+
+
 def _metric_headers(rows: list[ResultRecord], names: list[str]) -> list[str]:
     """Table headers for the metric columns, with each metric's unit when a case defines one."""
     headers = []
@@ -808,6 +862,9 @@ def build_summary(
         row for row in rows if row["comparison_type"] == CONDITIONS_COMPARISON_TYPE
     ]
     other_rows = [row for row in rows if row["comparison_type"] == "unmapped"]
+    simulation_rows = [
+        row for row in rows if row["comparison_type"] == SIMULATION_COMPARISON_TYPE
+    ]
 
     def result_values(row: ResultRecord, values: list[str]) -> list[str]:
         metric_values = [row["metrics"].get(name, "") for name in values]
@@ -910,6 +967,8 @@ def build_summary(
         other_table_rows,
         _metric_headers(other_rows, other_metric_names),
     )
+
+    _append_simulation_section(lines, rows, simulation_rows, result_values)
 
     lines.append("")
     timed_out = f"{timed_out_count} timed out, " if timed_out_count else ""
