@@ -22,7 +22,7 @@ To post results, `saphira-submit` sends the detected parent and production, each
 
 ## Performer environments
 
-A performer from outside brom_drake is installed only when a run has a case that casts it. Once the cases are known, Saphira prepares one isolated Python environment per such performer, and runs that performer's cases with the environment's Python. Your baseline and every other case run with Saphira's own Python, which these installs never change.
+A performer from outside brom_drake is installed only when a run has a case that casts it. Once the cases are known, Saphira prepares one isolated Python environment per such performer, and runs that performer's cases with the environment's Python. A case that swaps in several performers runs in one environment, so they must come from the same package and version, as ARMOUR's planner and tracker do; a remote case that combines performers from different packages is skipped with a warning. Your baseline and every other case run with Saphira's own Python, which these installs never change.
 
 - **What is installed:** the performer's lock, which is its entry in `performer_registry.py`: the package and every dependency Saphira does not already provide, each at an exact version with its sha256 hashes. pip runs with `--require-hashes`, `--no-deps` and `--only-binary=:all:`, so an unlisted file is refused and nothing is built from source.
 - **What is shared:** the environment reads everything else from the Python running Saphira: the pinned brom_drake and Drake, and the packages your workflow installed, which your script may import. A lock that would replace one of Saphira's own pins is refused.
@@ -42,7 +42,7 @@ The environments keep dependencies apart. They are not a sandbox: a curated perf
 
 ## Remote cases are data, never code
 
-A remote actor case only names a registered actor (`{"cast_call_index": 0, "actor": "bidirectional_rrt"}`), and Saphira expands it from the actor registry of the installed `saphira` version. A remote case that carries `import_statements`, `instantiation_code`, `variable_name`, `method_to_call`, or `package_requirement` fails the run under every fanout source.
+A remote actor case only names a registered actor (`{"cast_call_index": 0, "actor": "bidirectional_rrt"}`), or a list of 2 to 4 of these for different cast calls to swap several at once, and Saphira expands each from the actor registry of the installed `saphira` version. A remote case that carries `import_statements`, `instantiation_code`, `variable_name`, `method_to_call`, or `package_requirement` fails the run under every fanout source.
 
 Performers cast for a role (a tracker, for example) work the same way: a remote case names one from Saphira's curated performer list (`saphirapy/productions/performer_registry.py`), and the code that builds it comes from that list. Each entry outside brom_drake is pinned to an exact package version and the sha256 hashes of its files on PyPI, so a name never leads to an unpinned package or a URL. Nothing in the case is used but the performer's name; see [Performer environments](#performer-environments) for how the package is installed. A remote actor this version does not know about, or one that does not fit the production's cast call, is skipped with a warning in the job summary.
 

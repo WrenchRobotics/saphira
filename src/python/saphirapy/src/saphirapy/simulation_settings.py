@@ -58,28 +58,32 @@ def names_the_script_sets(call: ast.Call, production_class: type, names: set[str
 
 
 def performer_requirements(
-    production_class: type, actor_variant: Mapping[str, Any] | None
+    production_class: type, actor_variant: Any
 ) -> dict[str, tuple[float, str]]:
-    """What the curated performer a cast case swaps in needs on this production: field name to
-    (value, reason). Today only a largest time step."""
+    """What the curated performers a cast case swaps in need on this production: field name to
+    (value, reason). Today only a largest time step; with several performers, the smallest."""
+    from .cast_swaps import actor_swaps
     from .productions.performer_registry import get_curated_performer
 
-    if not actor_variant or not actor_variant.get("role"):
-        return {}
-    try:
-        performer = get_curated_performer(str(actor_variant["name"]), str(actor_variant["role"]))
-    except KeyError:
-        return {}
-    step = performer.max_time_steps.get(production_class.__name__)
-    if step is None:
-        return {}
-    return {"time_step": (step, f"{performer.name} needs at most {step:g} s on this production")}
+    chosen: dict[str, tuple[float, str]] = {}
+    for swap in actor_swaps(actor_variant):
+        if not swap.get("role"):
+            continue
+        try:
+            performer = get_curated_performer(str(swap["name"]), str(swap["role"]))
+        except KeyError:
+            continue
+        step = performer.max_time_steps.get(production_class.__name__)
+        if step is None or ("time_step" in chosen and chosen["time_step"][0] <= step):
+            continue
+        chosen["time_step"] = (step, f"{performer.name} needs at most {step:g} s on this production")
+    return chosen
 
 
 def resolve_simulation_settings(
     production_class: type,
     scenario: Mapping[str, Any] | None,
-    actor_variant: Mapping[str, Any] | None,
+    actor_variant: Any,
     script_call: ast.Call | None,
 ) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
     """

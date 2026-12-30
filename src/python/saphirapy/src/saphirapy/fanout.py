@@ -2,8 +2,8 @@
 
 Remote cases are data, never code. Saphira executes every case on the caller's CI runner, so a
 remote case may only *select* behaviour Saphira already ships: a production class, for actor
-cases a ``{"cast_call_index", "actor"}`` reference that is expanded from the local actor
-registry, and for conditions cases a ``scenario-json`` object of parameter values that the
+cases a ``{"cast_call_index", "actor"}`` reference (or a list of them, to swap several cast
+targets in one case) that is expanded from the local actor registry, and for conditions cases a ``scenario-json`` object of parameter values that the
 production's Brom ``Scenario`` declares and checks. A remote case carrying executable fields is
 rejected outright, even under ``remote-with-fallback``.
 """
@@ -18,6 +18,7 @@ from typing import Any, Callable, Mapping
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from saphirapy.cast_swaps import MAX_SWAPS_PER_CASE, combination_problem, combined_variant
 from saphirapy.github_oidc import (
     OIDC_HEADER,
     OIDCTokenError,
@@ -201,6 +202,8 @@ def normalize_fanout_case(case: dict[str, Any], index: int) -> dict[str, str]:
     actor_variant = case.get("actor-variant-json", "")
     if not isinstance(actor_variant, str):
         actor_variant = json.dumps(actor_variant, sort_keys=True)
+    if actor_variant.strip() == "null":  # no actor, which is empty text everywhere else
+        actor_variant = ""
     scenario = _normalize_scenario(case.get("scenario-json"), index)
 
     case_id = str(case.get("case-id") or case.get("cast-production-name") or "").strip()
@@ -367,8 +370,8 @@ def _scenario_shape_problems(scenario: Any) -> list[str]:
 
 def _check_remote_case(
     case: Any, index: int
-) -> tuple[dict[str, Any], tuple[int, str] | None, dict[str, Any] | None]:
-    """Validate one remote case and return it with its actor reference and scenario, if any."""
+) -> tuple[dict[str, Any], list[tuple[int, str]] | None, dict[str, Any] | None]:
+    """Validate one remote case and return it with its actor references and scenario, if any."""
     if not isinstance(case, dict):
         raise _untrusted(f"case {index} must be an object")
 
@@ -401,32 +404,48 @@ def _check_remote_case(
 
     if actor_variant is None:
         return case, None, scenario
-    if (
-        not isinstance(actor_variant, dict)
-        or set(actor_variant) != {"cast_call_index", "actor"}
-        or type(actor_variant["cast_call_index"]) is not int
-        or actor_variant["cast_call_index"] < 0
-        or not isinstance(actor_variant["actor"], str)
-        or not _IDENTIFIER.fullmatch(actor_variant["actor"])
-    ):
-        raise _untrusted(
-            f'case {index} actor-variant-json must be {{"cast_call_index": <int>, '
-            '"actor": "<registered name>"}'
-        )
-    return case, (actor_variant["cast_call_index"], actor_variant["actor"]), scenario
+    references = actor_variant if isinstance(actor_variant, list) else [actor_variant]
+    shape = (
+        f'case {index} actor-variant-json must be {{"cast_call_index": <int>, '
+        '"actor": "<registered name>"}, or a list of 2 to '
+        f"{MAX_SWAPS_PER_CASE} of them for different cast calls"
+    )
+    if isinstance(actor_variant, list) and not 2 <= len(actor_variant) <= MAX_SWAPS_PER_CASE:
+        raise _untrusted(shape)
+    for reference in references:
+        if (
+            not isinstance(reference, dict)
+            or set(reference) != {"cast_call_index", "actor"}
+            or type(reference["cast_call_index"]) is not int
+            or reference["cast_call_index"] < 0
+            or not isinstance(reference["actor"], str)
+            or not _IDENTIFIER.fullmatch(reference["actor"])
+        ):
+            raise _untrusted(shape)
+    indices = [reference["cast_call_index"] for reference in references]
+    if len(set(indices)) != len(indices):
+        raise _untrusted(shape)
+    return (
+        case,
+        [(reference["cast_call_index"], reference["actor"]) for reference in references],
+        scenario,
+    )
 
 
 def prepare_remote_cases(
     remote_cases: list[Any],
     actor_resolver: ActorResolver | None = None,
     scenario_validator: ScenarioValidator | None = None,
+    script_productions: frozenset[str] | None = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Apply the trust boundary to remote cases, expand actor references locally, and check
     scenario values against the production's Scenario.
 
     Every case is checked before any is expanded, so one bad case rejects the whole response.
     Returns the runnable cases and warnings for cases that were skipped: actor references this
-    Saphira cannot resolve, and scenario values the production does not accept.
+    Saphira cannot resolve, scenario values the production does not accept, and productions not in
+    ``script_productions``: the script's own and its related ones (None for no such check). Another
+    production may have other roles, so the script's cast does not fit it.
     """
     checked = [_check_remote_case(case, index) for index, case in enumerate(remote_cases)]
 
@@ -434,13 +453,24 @@ def prepare_remote_cases(
     warnings: list[str] = []
     for case, reference, scenario in checked:
         case_id = case.get("case-id") or case.get("production-class")
+        if script_productions is not None and case["production-class"] not in script_productions:
+            warnings.append(
+                f"Skipped remote case {case_id}: {case['production-class']} is not related to the "
+                f"script's production (it can run in {', '.join(sorted(script_productions))})"
+            )
+            continue
         try:
             if reference is not None:
-                cast_call_index, actor_name = reference
                 if actor_resolver is None:
                     raise RemoteActorUnavailable("no local actor registry is available")
-                variant = actor_resolver(cast_call_index, actor_name)
-                case = {**case, "actor-variant-json": json.dumps(variant)}
+                swaps = [
+                    actor_resolver(cast_call_index, actor_name)
+                    for cast_call_index, actor_name in reference
+                ]
+                problem = combination_problem(swaps) if len(swaps) > 1 else None
+                if problem is not None:
+                    raise RemoteActorUnavailable(f"its actors cannot share one run: {problem}")
+                case = {**case, "actor-variant-json": json.dumps(combined_variant(swaps))}
             if scenario is not None:
                 if scenario_validator is None:
                     raise ScenarioUnavailable("no scenario validator is available")
@@ -592,6 +622,7 @@ def resolve_fanout(
     actor_resolver: ActorResolver | None = None,
     scenario_validator: ScenarioValidator | None = None,
     subject_resolver: SubjectResolver | None = None,
+    script_productions: frozenset[str] | None = None,
     environ: Mapping[str, str] | None = None,
     opener: Callable[..., HTTPResponse] = urlopen,
 ) -> FanoutResolution:
@@ -609,6 +640,9 @@ def resolve_fanout(
     When ``context`` narrows start-state cases by ``start_state_subjects`` and the service does
     not say it applied that filter, as an older service never does, Saphira filters the remote
     start-state cases itself with ``subject_resolver``.
+
+    Remote cases for a production outside ``script_productions`` are skipped with a warning; see
+    ``prepare_remote_cases``.
     """
     if source == "local":
         return FanoutResolution(merge_fanout_cases(local_cases, []), "local", "disabled")
@@ -650,7 +684,9 @@ def resolve_fanout(
             )
         raise
 
-    remote_cases, warnings = prepare_remote_cases(remote.cases, actor_resolver, scenario_validator)
+    remote_cases, warnings = prepare_remote_cases(
+        remote.cases, actor_resolver, scenario_validator, script_productions
+    )
     requested = (context or {}).get("start_state_subjects")
     if requested and remote.start_state_subjects != frozenset(requested):
         remote_cases, filter_warnings = filter_start_state_cases(

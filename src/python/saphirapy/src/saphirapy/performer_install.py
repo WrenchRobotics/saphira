@@ -2,7 +2,8 @@
 Isolated Python environments for the curated performers a run casts.
 
 A cast case that swaps in a performer from outside brom_drake (ARMOUR's tracker, for example)
-needs that performer's package. Once the fanout is resolved, and before the cases run, Saphira
+needs that performer's package. A case that swaps in several needs them all from one package (ARMOUR's
+planner and tracker together, say), since a case runs in one environment. Once the fanout is resolved, and before the cases run, Saphira
 prepares one environment for each such performer the cases name, and runs those cases with that
 environment's Python. Every other case, the baseline included, runs with Saphira's own Python,
 which is never changed.
@@ -42,6 +43,7 @@ from typing import Callable, Iterable, Iterator
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
+from .cast_swaps import actor_swaps
 from .productions.performer_registry import CuratedPerformer, get_curated_performer
 
 # Change this when environments are built differently, so that older ones are not reused.
@@ -92,30 +94,47 @@ class PerformerEnvironments:
         ]
 
 
+def performers_for_case(case: dict) -> list[CuratedPerformer]:
+    """
+    The curated performers from outside brom_drake that a case casts, in its swap order. The case
+    names each in ``actor-variant-json`` (``name`` and ``role``); a name that is not curated is not
+    a performer, or the case is refused elsewhere.
+    """
+    performers = []
+    for swap in actor_swaps(case.get("actor-variant-json")):
+        role = swap.get("role")
+        if not role:
+            continue  # a planning algorithm, not a performer
+        try:
+            performer = get_curated_performer(str(swap.get("name")), role)
+        except KeyError:
+            continue
+        if performer.needs_install:
+            performers.append(performer)
+    return performers
+
+
 def performer_for_case(case: dict) -> CuratedPerformer | None:
     """
-    The curated performer from outside brom_drake that a case casts, or None. The case names it in
-    ``actor-variant-json`` (``name`` and ``role``); a name that is not curated is not a performer,
-    or the case is refused elsewhere.
+    The performer whose environment runs ``case``, or None when Saphira's own Python does.
+
+    :raises PerformerEnvironmentError: If the case's performers come from different packages, which
+        would need more than one environment.
     """
-    raw = case.get("actor-variant-json")
-    if not raw:
-        return None
-    variant = json.loads(raw) if isinstance(raw, str) else raw
-    role = variant.get("role")
-    if not role:
-        return None  # a planning algorithm, not a performer
-    try:
-        performer = get_curated_performer(str(variant.get("name")), role)
-    except KeyError:
-        return None
-    return performer if performer.needs_install else None
+    performers = performers_for_case(case)
+    requirements = sorted({performer.requirement for performer in performers})
+    if len(requirements) > 1:
+        raise PerformerEnvironmentError(
+            "Its performers need different packages (" + ", ".join(requirements) + "), "
+            "and a case runs in one environment"
+        )
+    return performers[0] if performers else None
 
 
 def performers_to_install(cases: Iterable[dict]) -> list[CuratedPerformer]:
     """The performers the cases need an environment for, once each."""
-    performers = (performer_for_case(case) for case in cases)
-    return list({p.requirement: p for p in performers if p is not None}.values())
+    performers = (performer for case in cases for performer in performers_for_case(case))
+    return list({p.requirement: p for p in performers}.values())
 
 
 def default_environments_root() -> Path:

@@ -11,6 +11,7 @@ from pathlib import Path
 from types import ModuleType
 
 import brom_drake.productions.all as brom_all
+from saphirapy.cast_swaps import actor_swaps, combination_problem, combined_variant, swap_label
 from saphirapy.custom_metrics import (
     METRICS_FUNCTION_NAME,
     collect_custom_metrics,
@@ -44,7 +45,7 @@ def write_restaging_manifest(
     restaged_file: Path,
     cast_production_name: str,
     current_actors: list[dict[str, str | int | None]],
-    actor_variant: dict | None,
+    actor_variant: dict | list | None,
     exit_code: int,
     scenario: dict | None = None,
 ) -> None:
@@ -60,12 +61,20 @@ def write_restaging_manifest(
         f"  saphirapy: {_yaml_scalar(installed_package_version('saphirapy'))}",
         f"current_actors: {_yaml_scalar(current_actors)}",
     ]
-    if actor_variant is None:
+    swaps = actor_swaps(actor_variant)
+    if not swaps:
         lines.append("actor_variant: null")
+    elif len(swaps) == 1:
+        lines.append("actor_variant:")
+        for key, value in swaps[0].items():
+            lines.append(f"  {key}: {_yaml_scalar(value)}")
     else:
         lines.append("actor_variant:")
-        for key, value in actor_variant.items():
-            lines.append(f"  {key}: {_yaml_scalar(value)}")
+        for swap in swaps:
+            prefix = "  - "
+            for key, value in swap.items():
+                lines.append(f"{prefix}{key}: {_yaml_scalar(value)}")
+                prefix = "    "
     # The validated values the production was constructed with, or null for its defaults.
     lines.append(f"scenario: {_yaml_scalar(scenario)}")
 
@@ -248,11 +257,49 @@ def _script_constructor_call(manager, tree, production_ref) -> ast.Call | None:
     return value if isinstance(value, ast.Call) else None
 
 
+def apply_actor_swaps(
+    manager: BromRestagingManager, tree: ast.AST, swaps: list[dict], target_count: int
+) -> ast.AST:
+    """
+    Makes each of a case's swaps (see ``saphirapy.cast_swaps``) in ``tree``, a script with
+    ``target_count`` cast targets.
+
+    :raises ValueError: If the swaps cannot be made together, or one names a missing cast target.
+    """
+    if len(swaps) > 1:
+        combined_variant(swaps)  # refuses a repeated cast target or too many swaps
+        problem = combination_problem(swaps)
+        if problem is not None:
+            raise ValueError(f"These actors cannot be cast in one run: {problem}.")
+    for swap in swaps:
+        cast_call_index = int(swap["cast_call_index"])
+        # Found again in the tree as it now is: an earlier swap inserts statements, which moves
+        # the nodes after it. Swapping never adds or removes a cast target, so indices still hold.
+        current_targets = manager.find_cast_targets(tree)
+        if len(current_targets) != target_count:
+            raise ValueError("A swap changed the script's cast targets.")
+        if cast_call_index >= len(current_targets):
+            raise ValueError(f"No cast call exists at index {cast_call_index}.")
+        actor_option = CastMemberOption(
+            name=str(swap["name"]),
+            import_statements=list(swap["import_statements"]),
+            instantiation_code=str(swap["instantiation_code"]),
+            variable_name=str(swap["variable_name"]),
+            method_to_call=str(swap.get("method_to_call") or ""),
+            role=swap.get("role"),
+            package_requirement=swap.get("package_requirement"),
+        )
+        tree = manager.replace_cast_target_in_ast(
+            tree, current_targets[cast_call_index], actor_option
+        )
+    return tree
+
+
 def restage_and_run_one(
     target_file: Path,
     production_class_name: str,
     output_dir: Path,
-    actor_variant: dict | None = None,
+    actor_variant: dict | list | None = None,
     cast_production_name: str | None = None,
     scenario: dict | None = None,
 ) -> dict:
@@ -292,22 +339,8 @@ def restage_and_run_one(
         )
     cast_targets = manager.find_cast_targets(parsed_tree)
     current_actors = [_current_actor(manager, index, target) for index, target in enumerate(cast_targets)]
-    if actor_variant is not None:
-        cast_call_index = int(actor_variant["cast_call_index"])
-        if cast_call_index >= len(cast_targets):
-            raise ValueError(f"No cast call exists at index {cast_call_index}.")
-        actor_option = CastMemberOption(
-            name=str(actor_variant["name"]),
-            import_statements=list(actor_variant["import_statements"]),
-            instantiation_code=str(actor_variant["instantiation_code"]),
-            variable_name=str(actor_variant["variable_name"]),
-            method_to_call=str(actor_variant.get("method_to_call") or ""),
-            role=actor_variant.get("role"),
-            package_requirement=actor_variant.get("package_requirement"),
-        )
-        new_tree = manager.replace_cast_target_in_ast(
-            new_tree, cast_targets[cast_call_index], actor_option
-        )
+    swaps = actor_swaps(actor_variant)
+    new_tree = apply_actor_swaps(manager, new_tree, swaps, len(cast_targets))
     # Last, so a replaced cast call is covered too: Saphira measures runs from the watcher.
     new_tree = force_watcher_in_ast(new_tree, alt_production)
     new_tree = _append_production_return_to_main(new_tree)
@@ -338,8 +371,19 @@ def restage_and_run_one(
     }
     if cast_production_name is not None:
         result["cast_production_name"] = cast_production_name
-    if actor_variant is not None:
-        result["actor_variant"] = actor_variant["name"]
+    if swaps:
+        result["actor_variant"] = (
+            swaps[0]["name"] if len(swaps) == 1 else ", ".join(swap_label(swap) for swap in swaps)
+        )
+        if len(swaps) > 1:
+            result["actor_swaps"] = [
+                {
+                    "name": swap["name"],
+                    "cast_call_index": int(swap["cast_call_index"]),
+                    "role": swap.get("role"),
+                }
+                for swap in swaps
+            ]
         # Whether the script got past building its cast; see restaging.CAST_BUILT_FLAG
         result["cast_built"] = bool(getattr(restaged_module, CAST_BUILT_FLAG, False))
     if scenario is not None:

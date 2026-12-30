@@ -15,6 +15,7 @@ from saphirapy.facade import (
     parse_kinds,
     report_fanout_warnings,
     report_plan_limits,
+    script_productions,
 )
 from saphirapy.fanout import (
     FANOUT_PATH,
@@ -521,6 +522,42 @@ class FanoutTest(unittest.TestCase):
         self.assertEqual(len(resolution.warnings), 1)
         self.assertIn("wrench-future_planner", resolution.warnings[0])
         self.assertIn("future_planner", resolution.warnings[0])
+
+    def test_cases_for_unrelated_productions_are_skipped_with_a_warning(self):
+        cases = [
+            {"case-id": "wrench-own", "production-class": "ChemLab1",
+             "scenario-json": '{"table_height": 0.2}'},
+            {"case-id": "wrench-related", "production-class": "ShelfPlanning1"},
+            {"case-id": "wrench-unrelated", "production-class": "CornellTech2"},
+        ]
+        resolution = self.resolve(
+            RecordingOpener({"cases": cases}),
+            scenario_validator=lambda _production, values: values,
+            script_productions=frozenset({"ChemLab1", "ShelfPlanning1"}),
+        )
+
+        self.assertEqual(
+            [case["case-id"] for case in resolution.cases],
+            ["production-ChemLab1", "wrench-own", "wrench-related"],
+        )
+        self.assertEqual(len(resolution.warnings), 1)
+        self.assertIn("wrench-unrelated", resolution.warnings[0])
+        self.assertIn("CornellTech2 is not related", resolution.warnings[0])
+
+    def test_script_productions_come_from_the_detected_production(self):
+        self.assertEqual(
+            script_productions({
+                "detected_production_class": "ChemLab1",
+                "related_productions": ["ChemLab1", "ShelfPlanning1"],
+            }),
+            {"ChemLab1", "ShelfPlanning1"},
+        )
+        # A subclass of CornellTech1, but standalone: its roles are its own
+        self.assertEqual(
+            script_productions({"detected_production_class": "CornellTech2", "related_productions": []}),
+            {"CornellTech2"},
+        )
+        self.assertIsNone(script_productions({"detected_production_class": None}))
 
     def test_actor_references_without_a_resolver_are_skipped(self):
         resolution = self.resolve(RecordingOpener({"cases": [remote_actor_case()]}))

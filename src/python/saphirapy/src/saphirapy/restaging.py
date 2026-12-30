@@ -55,9 +55,9 @@ def production_role_parameters(production_class: type) -> Dict[str, str]:
     fills.
 
     brom_drake 1.3.3 and later declare this on each production (``role_parameters``, read
-    through the catalog). For an older brom_drake, or a production outside the catalog, it falls
-    back to the naming convention in ``ROLE_PARAMETERS``, keeping only the roles the production
-    lists.
+    through the catalog). For an older brom_drake, it falls back to the naming convention in
+    ``ROLE_PARAMETERS``, keeping only the roles the production lists. A production outside the
+    catalog has none, so its ``easy_cast_and_build`` arguments get no role swaps.
     """
     from brom_drake.productions.catalog import get_production_info
 
@@ -539,8 +539,17 @@ class BromRestagingManager:
         Every cast member a cast can swap, in a fixed order: the planning algorithms
         found by ``find_easy_cast_and_build_calls``, then the performers found by
         ``find_role_arguments``. A cast case refers to one by its index here.
+
+        The first argument of a build call can look like both (``holder.planner`` for a
+        production's planner role). It is then only a role argument, so it is listed once.
         """
-        return [*self.find_easy_cast_and_build_calls(tree), *self.find_role_arguments(tree)]
+        role_arguments = self.find_role_arguments(tree)
+        role_calls = {id(ref.node) for ref in role_arguments if ref.positional_index == 0}
+        algorithms = [
+            call for call in self.find_easy_cast_and_build_calls(tree)
+            if id(call.node) not in role_calls
+        ]
+        return [*algorithms, *role_arguments]
 
     def replace_cast_target_in_ast(
         self, tree: ast.AST, target: CastTarget, new_cast_option: CastMemberOption

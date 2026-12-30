@@ -32,6 +32,7 @@ from saphirapy.github_actions_contracts import (
     build_remote_actor_resolver,
     fails_run,
     finalize_result_payload,
+    with_swap_metadata,
 )
 from saphirapy.performer_install import (
     PerformerEnvironmentError,
@@ -93,7 +94,10 @@ def locate_example(path: Path) -> Path:
 
 def _case_comparison_metadata(case: dict[str, str]) -> dict | None:
     raw = case.get("comparison-metadata-json")
-    return with_scenario_metadata(json.loads(raw) if raw else None, case.get("scenario-json", ""))
+    metadata = with_swap_metadata(
+        json.loads(raw) if raw else None, case.get("actor-variant-json", "")
+    )
+    return with_scenario_metadata(metadata, case.get("scenario-json", ""))
 
 
 def _decode_output(output: str | bytes | None) -> str:
@@ -440,6 +444,15 @@ def parse_kinds(raw: str | None) -> list[str] | None:
     return parse_vary(raw).kinds
 
 
+def script_productions(detection: dict) -> frozenset[str] | None:
+    """The productions the script can run in: its own and its related ones. None when no production
+    was detected."""
+    detected = detection.get("detected_production_class")
+    if not detected or detected == "UNMAPPED":
+        return None
+    return frozenset({str(detected), *map(str, detection.get("related_productions") or [])})
+
+
 def build_fanout_context(
     detection: dict,
     local_cases: list[dict[str, str]],
@@ -570,6 +583,7 @@ def main() -> int:
         actor_resolver=build_remote_actor_resolver(target_file),
         scenario_validator=validate_start_state_scenario,
         subject_resolver=scenario_subjects,
+        script_productions=script_productions(detection),
     )
     report_fanout_warnings(resolution.warnings, os.environ.get("GITHUB_STEP_SUMMARY"))
     report_plan_limits(resolution.exhausted_kinds)

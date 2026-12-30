@@ -1,8 +1,19 @@
 import ast
 import json
+from collections.abc import Iterator
+from itertools import islice
 from pathlib import Path
 from typing import Any, TypedDict
 
+from saphirapy.cast_swaps import (
+    MAX_COMBINED_CAST_CASES,
+    MAX_SWAPS_PER_CASE,
+    SWAP_METADATA_PREFIX,
+    actor_swaps,
+    combination_problem,
+    combined_variant,
+    swap_label,
+)
 from saphirapy.productions.cast_member_registry import (
     CAST_MEMBER_ALTERNATIVES,
     get_alternatives_for_type,
@@ -194,20 +205,141 @@ def find_alternative_actors_for_production(production_file: Path) -> list[dict[s
     return actors
 
 
+def make_swap(target: dict[str, Any], alternative: dict[str, Any]) -> dict[str, Any]:
+    """
+    The swap that puts ``alternative`` in ``target``, both from
+    ``find_alternative_actors_for_production``: the actor's option, with where it goes. That is the
+    target's ``cast_call_index`` and, for a role, the ``parameter`` it fills, which reports show.
+    An alternative holds only ``CastMemberOption`` fields, so what describes the target goes here.
+    """
+    swap = {"cast_call_index": target["cast_call_index"], **alternative}
+    if target.get("parameter") is not None:
+        swap["parameter"] = target["parameter"]
+    return swap
+
+
+def _groups_that_can_run(
+    targets: list[dict[str, Any]], size: int, groups: list[list[dict[str, Any]]]
+) -> Iterator[list[dict[str, Any]]]:
+    """
+    ``groups`` of swaps, each with ``size`` more from different ``targets``, in the targets' order
+    and then their alternatives'. Found one at a time, so a caller that stops early does no more
+    work, and a group that cannot run is never added to, since more swaps cannot fix it.
+    """
+    for place in range(len(targets) - size + 1):
+        target = targets[place]
+        larger = (
+            candidate
+            for group in groups
+            for alternative in target["alternatives"]
+            for candidate in [[*group, make_swap(target, alternative)]]
+            if len(candidate) == 1 or combination_problem(candidate) is None
+        )
+        if size == 1:
+            yield from larger
+        elif found := list(larger):
+            yield from _groups_that_can_run(targets[place + 1 :], size - 1, found)
+
+
+def combined_actor_swaps(
+    targets: list[dict[str, Any]], limit: int = MAX_COMBINED_CAST_CASES
+) -> list[list[dict[str, Any]]]:
+    """
+    The cases that swap two or more cast targets at once, from
+    ``find_alternative_actors_for_production``: pairs of targets first, then larger groups, up to
+    ``MAX_SWAPS_PER_CASE`` targets and ``limit`` cases in all. Each case takes one alternative for
+    each target in its group; groups that cannot run in one script (see
+    ``cast_swaps.combination_problem``) are left out.
+    """
+    combinations: list[list[dict[str, Any]]] = []
+    for size in range(2, MAX_SWAPS_PER_CASE + 1):
+        found = islice(_groups_that_can_run(targets, size, [[]]), limit - len(combinations))
+        before = len(combinations)
+        combinations.extend(found)
+        # With no group of this size there is no larger one either
+        if len(combinations) in (before, limit):
+            break
+    return combinations
+
+
+def combined_cast_case(production_class: str, swaps: list[dict[str, Any]]) -> dict[str, Any]:
+    """A local cast case that makes all of ``swaps`` in one run."""
+    variant = combined_variant(swaps)
+    ordered = variant if isinstance(variant, list) else [variant]
+    key = "-".join(f"{swap['name']}-{swap['cast_call_index']}" for swap in ordered)
+    return {
+        "production-class": production_class,
+        "actor-variant-json": json.dumps(variant),
+        "cast-production-name": f"actors-{key}",
+        "artifact-name": f"actor-result-{key}",
+        "comparison-metadata-json": json.dumps(swap_metadata(ordered)),
+    }
+
+
+def swap_metadata(swaps: list[dict[str, Any]]) -> dict[str, Any]:
+    """
+    The comparison metadata of a case that makes several swaps: what the Actor and Cast Call
+    columns show (``planner=armour, tracker=armour`` and ``0, 1``), and each swap on its own, as
+    ``swap.<cast_call_index>.actor`` and, for a role, ``.parameter`` and ``.role``. These are
+    separate entries because the Wrench API limits the length of each one.
+    """
+    metadata = _comparison_metadata(
+        "actor",
+        actor_name=", ".join(swap_label(swap) for swap in swaps),
+        cast_call_index=", ".join(str(swap["cast_call_index"]) for swap in swaps),
+        roles_changed=sorted({swap["role"] for swap in swaps if swap.get("role")}),
+    )
+    for swap in swaps:
+        prefix = f"{SWAP_METADATA_PREFIX}{swap['cast_call_index']}."
+        metadata[f"{prefix}actor"] = swap["name"]
+        for field in ("parameter", "role"):
+            if swap.get(field):
+                metadata[f"{prefix}{field}"] = swap[field]
+    return metadata
+
+
+def with_swap_metadata(
+    metadata: dict[str, Any] | None, actor_variant_json: str
+) -> dict[str, Any] | None:
+    """Record the swaps a case makes in its comparison metadata.
+
+    Entries about the swaps always describe the ones this runner resolved and makes, so any the
+    fanout service sent are replaced, and a cast case is an actor case even if it sent none. Its
+    other entries, such as a description, are kept.
+    """
+    swaps = actor_swaps(actor_variant_json)
+    if not swaps:
+        return metadata
+    if len(swaps) == 1:
+        made = _comparison_metadata("actor", actor_name=swaps[0].get("name"))
+        # Only a label, also for a case that failed: a missing index must not fail the report
+        if "cast_call_index" in swaps[0]:
+            made["cast-call-index"] = swaps[0]["cast_call_index"]
+    else:
+        made = swap_metadata(swaps)
+    kept = {
+        key: value
+        for key, value in (metadata or {}).items()
+        if key != "roles-changed" and not str(key).startswith(SWAP_METADATA_PREFIX)
+    }
+    return {**kept, **made}
+
+
 def build_remote_actor_resolver(production_file: Path) -> ActorResolver:
     """Resolve remote ``{"cast_call_index", "actor"}`` references against the local registry.
 
     A reference expands to exactly the actor variant a local case for the same alternative
     would carry, so executable code only ever comes from this installed Saphira version.
     """
-    alternatives_by_call: dict[int, dict[str, dict[str, Any]]] | None = None
+    swaps_by_call: dict[int, dict[str, dict[str, Any]]] | None = None
 
     def resolve(cast_call_index: int, actor_name: str) -> dict[str, Any]:
-        nonlocal alternatives_by_call
-        if alternatives_by_call is None:
-            alternatives_by_call = {
+        nonlocal swaps_by_call
+        if swaps_by_call is None:
+            swaps_by_call = {
                 actor["cast_call_index"]: {
-                    alternative["name"]: alternative for alternative in actor["alternatives"]
+                    alternative["name"]: make_swap(actor, alternative)
+                    for alternative in actor["alternatives"]
                 }
                 for actor in find_alternative_actors_for_production(production_file)
             }
@@ -219,13 +351,13 @@ def build_remote_actor_resolver(production_file: Path) -> ActorResolver:
                 f"actor {actor_name!r} is not in this Saphira version's actor registry "
                 "(it may need a newer saphira release)"
             )
-        alternative = alternatives_by_call.get(cast_call_index, {}).get(actor_name)
-        if alternative is None:
+        swap = swaps_by_call.get(cast_call_index, {}).get(actor_name)
+        if swap is None:
             raise RemoteActorUnavailable(
                 f"actor {actor_name!r} is not an alternative for cast call {cast_call_index} "
                 f"in {production_file.name}"
             )
-        return {"cast_call_index": cast_call_index, **alternative}
+        return dict(swap)
 
     return resolve
 
@@ -252,15 +384,13 @@ def build_cast_production_outputs(
         ]
 
     alternative_actors: list[dict[str, Any]] = []
+    actor_combinations: list[list[dict[str, Any]]] = []
     if include_alternative_actors and detected_production != "UNMAPPED":
-        for actor in find_alternative_actors_for_production(production_file):
+        targets = find_alternative_actors_for_production(production_file)
+        for actor in targets:
             for alternative in actor["alternatives"]:
-                alternative_actors.append(
-                    {
-                        "cast_call_index": actor["cast_call_index"],
-                        **alternative,
-                    }
-                )
+                alternative_actors.append(make_swap(actor, alternative))
+        actor_combinations = combined_actor_swaps(targets)
 
     # The detected production always runs, as the baseline the other cases compare against, even
     # when it has no related productions (GraspSelection1, for example), so conditions cases have
@@ -304,6 +434,9 @@ def build_cast_production_outputs(
             ),
         }
         for actor in alternative_actors
+    )
+    cast_productions.extend(
+        combined_cast_case(detected_production, swaps) for swaps in actor_combinations
     )
     cast_productions = normalize_fanout_cases(cast_productions)
 

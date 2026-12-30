@@ -1,4 +1,6 @@
 from brom_drake.productions.all import ChemLab1, ChemLab2, CornellTech1, ShelfPlanning1
+from brom_drake.productions.all import BaseProduction
+from saphirapy.productions.relationships import related_production_names, supported_production_infos
 from saphirapy.utils import find_all_alternative_productions
 import unittest
 
@@ -13,6 +15,18 @@ class TestUtils(unittest.TestCase):
         # ChemLab2 and CornellTech1 (added in brom_drake 1.0.3) are alternatives to each other
         self.assertEqual(find_all_alternative_productions(ChemLab2), [CornellTech1])
         self.assertEqual(find_all_alternative_productions(CornellTech1), [ChemLab2])
+
+    def test_related_productions_are_the_ones_with_the_same_direct_parent(self):
+        supported = [info.production_class for info in supported_production_infos()]
+        for production in supported:
+            parents = set(production.__bases__) - {BaseProduction}
+            same_parent = {
+                other.__name__
+                for other in supported
+                if other is not production and parents & set(other.__bases__)
+            }
+            with self.subTest(production=production.__name__):
+                self.assertEqual(set(related_production_names(production)), same_parent)
 
     def test_find_all_alternative_productions2(self):
         # Test that the method properly raises an error when given a production class that does not belong to any base class in the RELATED_PRODUCTIONS mapping
