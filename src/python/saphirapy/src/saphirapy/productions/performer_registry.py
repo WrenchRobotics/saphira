@@ -19,7 +19,7 @@ locked package needs a wheel. docs/security.md says how to update a lock.
 """
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Mapping, Optional, Tuple
+from typing import Dict, Iterable, List, Mapping, Optional, Tuple
 
 from ..syntax_tree.cast_member_option import CastMemberOption
 
@@ -101,6 +101,10 @@ class CuratedPerformer:
         The productions it is offered in, by name; None for every production with its role. A
         performer that cannot be built in a production must leave it out here, because a cast
         that fails before it is built fails the user's run.
+    refusals: tuple of str
+        Texts in the errors with which it refuses settings it cannot work with, such as a time
+        step the script sets. A cast that ends in one before it is built says something about the
+        performer, not about Saphira's casting, so it is a failed cast and not a cast error.
     variable: str, optional
         The variable the script's performer is stored in. Defaults to ``saphira_<name>``; give
         performers of different roles that share a name different variables, so both can be
@@ -118,6 +122,7 @@ class CuratedPerformer:
     max_time_steps: Mapping[str, float] = field(default_factory=dict)
     extra_arguments: Tuple[str, ...] = field(default_factory=tuple)
     productions: Optional[Tuple[str, ...]] = None
+    refusals: Tuple[str, ...] = field(default_factory=tuple)
     variable: Optional[str] = None
 
     @property
@@ -177,6 +182,9 @@ class CuratedPerformer:
         )
 
 
+#: How brom_drake's JointServo refuses gains too strong for the time step and the arm
+UNSTABLE_SERVO = "The servo's gains would make the simulation unstable"
+
 CURATED_PERFORMERS: Tuple[CuratedPerformer, ...] = (
     CuratedPerformer(
         name="inverse_dynamics",
@@ -187,16 +195,20 @@ CURATED_PERFORMERS: Tuple[CuratedPerformer, ...] = (
     ),
     # These two send joint positions to a simulated servo. They have no class_names on purpose: a
     # script that casts a PositionCommandTracker with its own command shaper should still be
-    # compared with the servo alone. They are offered only where they are known to work: the servo
-    # refuses arms without motor inertia in their model (CircleCalibration1's default WidowX AI),
-    # and the shaper needs the whole trajectory before the run, which CornellTech2 never has.
+    # compared with the servo alone.
+    #
+    # They are offered only in CornerTracking1, the production made for them. In
+    # CircleCalibration1 the servo refuses the default arm, the WidowX AI, whose model has no
+    # motor inertia (it accepts the UFACTORY 850, but this list goes by production, not by arm).
+    # In CornellTech2 the shaper never gets the whole trajectory it needs before the run; the
+    # servo alone runs there, and is left out only to not add a case to every run.
     CuratedPerformer(
         name="position_command",
         role="JointTrajectoryTracker",
         package="brom_drake",
         description="Sends the desired joint positions to a simulated joint servo.",
-        max_time_steps={"CornerTracking1": 1e-3},
         productions=("CornerTracking1",),
+        refusals=(UNSTABLE_SERVO,),
     ),
     CuratedPerformer(
         name="shaped_position_command",
@@ -206,8 +218,8 @@ CURATED_PERFORMERS: Tuple[CuratedPerformer, ...] = (
             "Sends a simulated joint servo positions that make up for its lag and friction, "
             "from a model of the arm."
         ),
-        max_time_steps={"CornerTracking1": 1e-3},
         productions=("CornerTracking1",),
+        refusals=(UNSTABLE_SERVO,),
     ),
     CuratedPerformer(
         name="armour",
@@ -226,6 +238,16 @@ CURATED_PERFORMERS: Tuple[CuratedPerformer, ...] = (
         max_time_steps={"CornellTech2": 2.5e-4, "CircleCalibration1": 1e-3},
     ),
 )
+
+
+def cast_refusal(names_and_roles: Iterable[Tuple[str, str]], error: str) -> bool:
+    """Whether ``error`` is one of these curated performers refusing the settings it got."""
+    return any(
+        refusal in error
+        for performer in CURATED_PERFORMERS
+        if (performer.name, performer.role) in set(names_and_roles)
+        for refusal in performer.refusals
+    )
 
 
 def performers_for_role(

@@ -33,8 +33,8 @@ SUPPORTED_MOTION_PLANNING_TASKS: dict[type, ProductionTask] = {
 # CircleCalibration1 and CornerTracking1 (trajectory tracking) and CornellTech2 (online planning
 # with a tracker) are standalone too: their casts swap the performers for their roles. The two
 # tracking productions take the same role, but not in one script: they run different arms by
-# default and take different arguments. CornellTech2 is a subclass of CornellTech1, so the standalone list is
-# checked before the related productions.
+# default and take different arguments. CornellTech2 is a subclass of CornellTech1, so
+# the standalone list is checked before the related productions.
 STANDALONE_PRODUCTION_NAMES: tuple[str, ...] = (
     "GraspSelection1",
     "WarehouseLogistics1",

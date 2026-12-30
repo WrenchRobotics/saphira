@@ -17,7 +17,8 @@ import pydrake.all  # noqa: F401
 
 from brom_drake.productions.catalog import get_production_info
 
-from saphirapy.github_actions_contracts import find_alternative_actors_for_production
+from saphirapy.github_actions_contracts import find_alternative_actors_for_production, make_swap
+from saphirapy.restage_and_run_production import restage_and_run_one
 from saphirapy.restaging import BromRestagingManager
 from saphirapy.syntax_tree.cast_member_option import CastMemberOption
 
@@ -71,6 +72,29 @@ class RoleCastProductionsTest(unittest.TestCase):
         }
         self.assertLess(errors["position_command"], 0.03)
         self.assertLess(errors["shaped_position_command"], 0.1 * errors["position_command"])
+
+    def test_a_servo_that_refuses_the_time_step_is_not_a_cast_error(self):
+        script = (
+            "from brom_drake.all import CornerTracking1\n"
+            "def main():\n"
+            "    production = CornerTracking1(meshcat_port_number=None, time_step=4e-3)\n"
+            "    diagram, context = production.easy_cast_and_build()\n"
+            "    return production\n"
+        )
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp) / "slow.py"
+            source.write_text(script)
+            (target,) = find_alternative_actors_for_production(source)
+            for option in target["alternatives"]:
+                if option["name"] == "armour":
+                    continue
+                with self.subTest(performer=option["name"]):
+                    result = restage_and_run_one(
+                        source, "CornerTracking1", Path(tmp), make_swap(target, option)
+                    )
+                    self.assertEqual(result["exit_code"], 1)
+                    self.assertFalse(result["cast_built"])
+                    self.assertIn("unstable at a time step of 0.004", result["cast_refused"])
 
     @needs_armour
     def test_corner_tracking_with_armour(self):

@@ -1,5 +1,5 @@
-"""Tests the Production Metrics evaluator: CircleCalibration1, CornerTracking1 and CornellTech2 report their own
-metrics, with brom_drake's definitions of how to compare them."""
+"""Tests the Production Metrics evaluator: CircleCalibration1, CornerTracking1 and
+CornellTech2 report their own metrics, with brom_drake's definitions of how to compare them."""
 
 import unittest
 

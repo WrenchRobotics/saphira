@@ -303,7 +303,7 @@ class RoutingTest(unittest.TestCase):
         case("actor-armour", name="armour", role=ROLE),
     ]
 
-    def run_cases(self, environments, returncode=0, cast_built=True):
+    def run_cases(self, environments, returncode=0, cast_built=True, **result_fields):
         """Runs CASES with a stand-in subprocess; returns the results, and each case's Python."""
         interpreters = {}
 
@@ -311,7 +311,7 @@ class RoutingTest(unittest.TestCase):
             name = command[command.index("--cast-production-name") + 1]
             interpreters[name] = command[0]
             result = Path(command[command.index("--result-json") + 1])
-            result.write_text(json.dumps({"cast_built": cast_built}))
+            result.write_text(json.dumps({"cast_built": cast_built, **result_fields}))
             return subprocess.CompletedProcess(command, returncode, "", "")
 
         with TemporaryDirectory() as directory, patch("saphirapy.facade.subprocess.run", run):
@@ -365,6 +365,10 @@ class RoutingTest(unittest.TestCase):
                 statuses, _, _ = self.run_cases(environments, 1, cast_built)
                 self.assertEqual(statuses.pop("baseline"), "failed")
                 self.assertEqual(set(statuses.values()), {expected})
+        # A performer that refuses the script's settings is a failed cast, though never built
+        statuses, _, _ = self.run_cases(environments, 1, False, cast_refused="too strong")
+        self.assertEqual(statuses.pop("baseline"), "failed")
+        self.assertEqual(set(statuses.values()), {"cast-failed"})
 
 
 @unittest.skipUnless(

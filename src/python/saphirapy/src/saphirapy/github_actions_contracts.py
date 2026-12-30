@@ -60,6 +60,7 @@ def case_status(exit_code: Any, simulation_outcome: Any = None) -> str:
 #   contract, is broken, so it fails the run like any failure.
 # - cast-failed: after its cast was built, in simulation. The alternative failing says something
 #   about the alternative, not about the pull request, so it is reported but does not fail the run.
+#   So does a curated performer that refuses the script's settings (``CuratedPerformer.refusals``).
 CAST_ERROR_STATUS = "cast-error"
 CAST_FAILED_STATUS = "cast-failed"
 # Statuses that are reported but do not fail the run.
@@ -156,8 +157,8 @@ def find_alternative_actors_for_production(production_file: Path) -> list[dict[s
     Return the registered replacements for each cast target in a production file: the
     planning algorithms passed to ``easy_cast_and_build()`` (looked up by algorithm
     type), then the performers given for a role (looked up by role name in the
-    curated list, leaving out those that cannot run in this production). ``cast_call_index`` is the target's index in
-    ``BromRestagingManager.find_cast_targets``.
+    curated list, leaving out those that are not offered in this production).
+    ``cast_call_index`` is the target's index in ``BromRestagingManager.find_cast_targets``.
     """
     parsed_tree = ast.parse(production_file.read_text())
     manager = BromRestagingManager(output_dir=production_file.parent)

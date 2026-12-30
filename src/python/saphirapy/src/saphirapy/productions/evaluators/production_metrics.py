@@ -3,8 +3,9 @@
 Productions with roles report their own metrics through ``production.metrics()``, from monitors
 they add when built: CircleCalibration1 the wrist error around the circle (peak, RMS, settling,
 steady state) plus planning and execution metrics, CornerTracking1 the error along its rounded
-rectangle (off the path and in time, corner overshoot, residual motion), and CornellTech2 the planning and execution
-metrics of brom_drake.metrics plus how far the arm ends from the goal. Each production also
+rectangle (off the path and in time, corner overshoot, residual motion), and
+CornellTech2 the planning and execution metrics of brom_drake.metrics plus how far the arm ends
+from the goal. Each production also
 publishes how to compare them, in Saphira's format (``CIRCLE_CALIBRATION1_METRICS``,
 ``CORNER_TRACKING1_METRICS``, ``CORNELL_TECH2_METRICS``).
 

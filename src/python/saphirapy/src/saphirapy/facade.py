@@ -204,7 +204,13 @@ def _run_case(case: dict[str, str], target_file: str, restaged_root: str, result
         case["cast-production-name"],
         _case_comparison_metadata(case),
     )
-    payload["status"] = cast_case_status(payload["status"], case, payload.get("cast_built"))
+    # A performer that refuses the script's settings failed as an alternative, like one that fails
+    # in simulation
+    payload["status"] = cast_case_status(
+        payload["status"],
+        case,
+        payload.get("cast_built") is True or bool(payload.get("cast_refused")),
+    )
     payload["case_id"] = case_id
     payload["fanout_source"] = case.get("source", "local")
     payload["fanout_request_id"] = request_id

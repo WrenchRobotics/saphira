@@ -155,6 +155,7 @@ class RunsInTest(unittest.TestCase):
             "production.station.controller_plant, shaper=my_shaper)",
         )
         self.assertIn("position_command", names)
+        self.assertIn("shaped_position_command", names)
 
     def test_the_wrench_api_cannot_ask_for_one_that_does_not_run(self):
         with tempfile.TemporaryDirectory() as directory:

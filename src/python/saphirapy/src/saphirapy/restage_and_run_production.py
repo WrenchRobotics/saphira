@@ -19,8 +19,14 @@ from saphirapy.custom_metrics import (
     merge_metrics,
 )
 from saphirapy.productions.evaluators.registry import evaluators_for, metric_definitions
+from saphirapy.productions.performer_registry import cast_refusal
 from saphirapy.simulation_settings import resolve_simulation_settings
-from saphirapy.restaging import CAST_BUILT_FLAG, BromRestagingManager, force_watcher_in_ast
+from saphirapy.restaging import (
+    CAST_BUILT_FLAG,
+    SCRIPT_ERROR,
+    BromRestagingManager,
+    force_watcher_in_ast,
+)
 from saphirapy.scenarios import validate_scenario
 from saphirapy.syntax_tree.cast_member_option import CastMemberOption
 from saphirapy.syntax_tree.role_argument_reference import RoleArgumentReference
@@ -136,8 +142,10 @@ def _run_restaged_module(restaged_file: Path) -> tuple[ModuleType | None, object
     except SystemExit as exc:
         exit_code = exc.code if isinstance(exc.code, int) else 1 if exc.code else 0
         return restaged_module, None, int(exit_code)
-    except Exception:
+    except Exception as error:
         traceback.print_exc()
+        if restaged_module is not None:
+            setattr(restaged_module, SCRIPT_ERROR, str(error))
         return restaged_module, None, 1
 
 
@@ -386,6 +394,9 @@ def restage_and_run_one(
             ]
         # Whether the script got past building its cast; see restaging.CAST_BUILT_FLAG
         result["cast_built"] = bool(getattr(restaged_module, CAST_BUILT_FLAG, False))
+        error = getattr(restaged_module, SCRIPT_ERROR, "")
+        if cast_refusal([(swap["name"], swap.get("role")) for swap in swaps], error):
+            result["cast_refused"] = error
     if scenario is not None:
         result["scenario"] = scenario
     if simulation_report:
