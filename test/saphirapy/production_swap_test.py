@@ -79,7 +79,8 @@ class FitConstructorCallTest(unittest.TestCase):
                 "",
                 [
                     "arm_variant was left out: ChemLab2 has no such setting",
-                    "start_configuration was left out: it was chosen for the script's arm",
+                    "start_configuration was left out: "
+                    "Saphira can't tell whether it fits the arm of ChemLab2",
                 ],
             ),
             # Settings that only the script's production has
@@ -137,7 +138,11 @@ class FitConstructorCallTest(unittest.TestCase):
                 corner,
                 "**settings",
                 "**settings",
-                ["the settings that the script passes with ** went to CornerTracking1 unchecked"],
+                [
+                    "the settings that the script passes with ** went to CornerTracking1 unchecked",
+                    "the arm is ufactory_uf850, unless those settings choose one: "
+                    "CornerTracking1 does not support trossen_widowx_ai",
+                ],
             ),
             (
                 corner,
@@ -190,8 +195,14 @@ def f(argument):
 for loop in x:
     pass
 loop = "a"
+try:
+    annotated: str = "c"
+except Exception as error:
+    error = "a"
 """
-        self.assertEqual(constants(ast.parse(script)), {"ARM": "a", "LOCAL": 2})
+        self.assertEqual(
+            constants(ast.parse(script)), {"ARM": "a", "LOCAL": 2, "annotated": "c"}
+        )
 
 
 class SwappedRunsTest(unittest.TestCase):
@@ -236,6 +247,29 @@ class SwappedRunsTest(unittest.TestCase):
                 self.assertEqual(result["exit_code"], 0)
                 self.assertEqual(len(result["swap_notes"]), 1)
 
+    def test_the_arm_in_a_constant(self):
+        """Test that the script's constants are read, for the swap and for the time step."""
+        script = SERVO_TRACKER.replace("def main", 'ARM = "ufactory_uf850"\n\ndef main').replace(
+            "payload_mass=1.0", "arm=ARM"
+        )
+        for target in ("CircleCalibration1", "CornerTracking1"):
+            with self.subTest(target=target):
+                result = self.run_in(script, target)
+                self.assertEqual(result["exit_code"], 0)
+                self.assertNotIn("swap_notes", result)
+                reason = result["simulation_settings"]["time_step"]["reason"]
+                self.assertIn("UFACTORY 850", reason)
+
+    def test_an_import_that_the_script_guards(self):
+        line = "from brom_drake.all import CornerTracking1, PositionCommandTracker\n"
+        guarded = (
+            "try:\n    from brom_drake.productions.gone import CornerTracking1\n"
+            "except ImportError:\n    from brom_drake.all import CornerTracking1\n"
+            "from brom_drake.all import PositionCommandTracker\n"
+        )
+        result = self.run_in(SERVO_TRACKER.replace(line, guarded), "CircleCalibration1")
+        self.assertEqual(result["exit_code"], 0)
+
     def test_the_scripts_imports_still_work(self):
         """Test a script that imports the production from its own module, and uses it twice."""
         script = SERVO_TRACKER.replace(
@@ -274,6 +308,7 @@ class ScenarioValuesTest(unittest.TestCase):
             ("start_offset=0.1, laps=2.0", {"start_configuration": [0.0] * 6}, "laps=2.0"),
             ("start_configuration=q, laps=2.0", {"start_offset": 0.1}, "laps=2.0"),
             ("start_configuration=q", {"start_offset": 0.0}, "start_configuration=q"),
+            ("**{'arm': 'a', **q}", {"arm": "trossen_widowx_ai"}, "**{**q}"),
         ]:
             with self.subTest(given=given, values=values):
                 tree = ast.parse(

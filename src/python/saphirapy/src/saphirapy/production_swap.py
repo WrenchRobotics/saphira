@@ -60,8 +60,13 @@ def constants(tree: ast.AST) -> dict[str, Any]:
             bound[node.asname or node.name.split(".")[0]] += 1
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             bound[node.name] += 1
-        if isinstance(node, ast.Assign) and len(node.targets) == 1:
-            target = node.targets[0]
+        elif isinstance(node, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and node.name:
+            bound[node.name] += 1
+        elif isinstance(node, ast.MatchMapping) and node.rest:
+            bound[node.rest] += 1
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            target = targets[0] if len(targets) == 1 else None
             if isinstance(target, ast.Name) and isinstance(node.value, ast.Constant):
                 values[target.id] = node.value.value
     return {name: value for name, value in values.items() if bound[name] == 1}
@@ -119,7 +124,7 @@ def _spell_out_dicts(call: ast.Call) -> None:
             continue
         keywords.append(keyword)
     names = [keyword.arg for keyword in keywords if keyword.arg is not None]
-    if len(names) == len(set(names)):  # (else it is an error in the script, for Python to report)
+    if len(names) == len(set(names)):  # (else the order matters, so leave them)
         call.keywords = keywords
 
 
@@ -132,6 +137,7 @@ def script_arm(
     copy = ast.Call(func=call.func, args=list(call.args), keywords=list(call.keywords))
     if not _positional_to_keywords(copy, production_class):
         return None
+    _spell_out_dicts(copy)
     arms = [_value(keyword.value, known) for keyword in copy.keywords if keyword.arg == ARM]
     return arms[0] if arms and isinstance(arms[0], str) else None
 
@@ -192,7 +198,7 @@ def fit_constructor_call(
     target_arm = _scenario_fields(target).get(ARM)
     if source_arm is None or target_arm is None:
         if any(setting in left_out for setting in ARM_SETTINGS):
-            leave_out_joints("it was chosen for the script's arm")
+            leave_out_joints(f"Saphira can't tell whether it fits the arm of {name}")
         return notes
 
     def leave_out_path_joints() -> None:
@@ -204,7 +210,13 @@ def fit_constructor_call(
         remove(ARM)
         arm = source_arm["default"]
         if unread:
-            _put_arm_under_the_rest(call, arm, target_arm)
+            if arm in target_arm["choices"]:
+                _put_arm_under_the_rest(call, arm, target_arm)
+            else:
+                notes.append(
+                    f"the arm is {target_arm['default']}, unless those settings choose one: "
+                    f"{name} does not support {arm}"
+                )
             leave_out_path_joints()
             return notes
     elif not isinstance(arm, str):
@@ -227,7 +239,7 @@ def _put_arm_under_the_rest(call: ast.Call, arm: str, target_arm: Mapping[str, A
     Passes the script's default arm in such a way that an arm in the settings that the script
     passes with ``**`` wins: ``**{'arm': 'ufactory_uf850', **settings}``.
     """
-    if arm not in target_arm["choices"] or arm == target_arm["default"]:
+    if arm == target_arm["default"]:
         return
     unpacked = [keyword.value for keyword in call.keywords if keyword.arg is None]
     merged = ast.Dict(

@@ -97,7 +97,11 @@ def _import_production_in_ast(tree: ast.AST, name: str, new_name: str) -> None:
                 return node
             if name not in [alias.asname or alias.name for alias in node.names]:
                 return node
-            if hasattr(importlib.import_module(module), new_name):
+            try:
+                source = importlib.import_module(module)
+            except ImportError:
+                return node  # (the script has a way around it, or fails by itself)
+            if hasattr(source, new_name):
                 if new_name not in [alias.asname or alias.name for alias in node.names]:
                     node.names.append(ast.alias(name=new_name))
                 return node
@@ -1133,6 +1137,15 @@ class BromRestagingManager:
 
         self._move_positional_arguments_to_keywords(call, production_class, replaced)
         call.keywords = [keyword for keyword in call.keywords if keyword.arg not in replaced]
+        for keyword in call.keywords:
+            if keyword.arg is None and isinstance(keyword.value, ast.Dict):
+                entries = [
+                    (key, value)
+                    for key, value in zip(keyword.value.keys, keyword.value.values)
+                    if not (isinstance(key, ast.Constant) and key.value in replaced)
+                ]
+                keyword.value.keys = [key for key, _ in entries]
+                keyword.value.values = [value for _, value in entries]
         call.keywords.append(
             ast.keyword(
                 arg=None,
