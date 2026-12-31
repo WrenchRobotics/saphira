@@ -28,7 +28,7 @@ For a production with a `JointTrajectoryTracker` role, the casts are the tracker
 | `position_command` | Sends the desired joint positions to a simulated joint servo | `CornerTracking1` |
 | `shaped_position_command` | The same servo, with commands that make up for its lag and friction | `CornerTracking1` |
 
-The UFACTORY 850's joints have dry friction, which leaves millimeters of error with the default tracker. `CornerTracking1` scales it with `friction_scale`; `CircleCalibration1` on this arm always has all of it. `CornerTracking1`'s `servo_position_gain`, `servo_damping` and `servo_hold_time` only change runs whose tracker has a servo. A start-state case that varies one of these without effect passes with the baseline's metrics, which says nothing about your tracker.
+The UFACTORY 850's joints have dry friction, which leaves millimeters of error unless the tracker makes up for it. `CornerTracking1` scales it with `friction_scale`; `CircleCalibration1` on this arm always has all of it. `CornerTracking1`'s `servo_position_gain`, `servo_damping` and `servo_hold_time` only change runs whose tracker has a servo. A start-state case that varies one of these without effect passes with the baseline's metrics, which says nothing about your tracker.
 
 ## Starter scripts
 

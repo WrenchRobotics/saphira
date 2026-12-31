@@ -4,7 +4,8 @@ Description:
 
     This script uses the CornerTracking1 production to test a joint trajectory tracker: a
     UFACTORY 850 moves its wrist around a rounded rectangle at 0.25 m/s, then holds still.
-    The simulated joints have dry friction that the tracker does not compensate for.
+    The tracker sends the path to the arm's simulated servo as joint positions. The servo trails
+    its commands, as a real arm's does, which is the error to improve on.
 """
 
 from pydrake.all import Simulator
@@ -12,7 +13,7 @@ from pydrake.all import Simulator
 from brom_drake.all import (
     CORNER_TRACKING1_METRICS,
     CornerTracking1,
-    InverseDynamicsTracker,
+    PositionCommandTracker,
 )
 
 # How Saphira compares each metric that saphira_metrics returns
@@ -35,7 +36,7 @@ def main(meshcat_port_number: int = 7001):
 
     # Create the tracker to test. Any performer of the JointTrajectoryTracker role works here;
     # the plant it gets is the arm's nominal model.
-    tracker = InverseDynamicsTracker(production.station.controller_plant)
+    tracker = PositionCommandTracker(production.station.controller_plant)
     diagram, diagram_context = production.easy_cast_and_build(
         tracker,
         with_watcher=True,

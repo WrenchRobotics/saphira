@@ -34,10 +34,10 @@ def swap_tracker(production_name: str, directory: Path, performer: str) -> Path:
     starter.write_text(get_production_info(production_name).starter_text())
     actors = find_alternative_actors_for_production(starter)
     tracker = next(a for a in actors if a["role"] == "JointTrajectoryTracker")
-    # The starters cast the default tracker (through make_tracker), so it is not
-    # offered again as an alternative
+    # The default tracker is offered only where the starter does not cast it already (through
+    # make_tracker): CornerTracking1's sends position commands
     names = [alt["name"] for alt in tracker["alternatives"]]
-    assert "inverse_dynamics" not in names, names
+    assert ("inverse_dynamics" in names) == (production_name == "CornerTracking1"), names
     option = next(alt for alt in tracker["alternatives"] if alt["name"] == performer)
     manager = BromRestagingManager(output_dir=directory)
     tree = ast.parse(starter.read_text())
@@ -120,9 +120,10 @@ class RoleCastProductionsTest(unittest.TestCase):
                     source, "CornerTracking1", Path(tmp), scenario={"friction_scale": scale}
                 )
                 self.assertEqual(result["exit_code"], 0)
-                errors[scale] = result["metrics"]["Corner: Peak Contour Error"]
-        self.assertLess(errors[0.0], 2e-4)
-        self.assertGreater(errors[1.0], 3e-3)
+                # Not the contour error: the starter's servo also cuts corners without friction
+                errors[scale] = result["metrics"]["Corner: Final Position Error"]
+        self.assertLess(errors[0.0], 1e-4)
+        self.assertGreater(errors[1.0], 1e-3)
 
     @needs_armour
     def test_circle_calibration_with_armour(self):

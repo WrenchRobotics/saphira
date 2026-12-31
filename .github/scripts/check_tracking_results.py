@@ -4,7 +4,7 @@
 
 saphira-run passes a case whose script exits normally, however badly the arm tracked. This check
 fails when a case for src/examples/tracking1 is missing, did not pass, or ran but tracked in a way
-that brom_drake's default tracker does not. It needs only the standard library.
+that the example's tracker does not. It needs only the standard library.
 """
 
 import json
@@ -13,7 +13,22 @@ from pathlib import Path
 
 BASELINE = "production-CornerTracking1"
 RELATED = "production-CircleCalibration1"
-CASTS = ("position_command", "shaped_position_command")
+CASTS = ("inverse_dynamics", "position_command", "shaped_position_command")
+# The cases in wrench-backend's seeds/saphira/tracking.json. The Wrench API adds the prefix.
+REMOTE_CASES = tuple(
+    f"wrench-corner-tracking-1-{name}"
+    for name in (
+        "speed-0-5",
+        "speed-1-5",
+        "speed-2",
+        "loaded-high-friction-tight-corners",
+        "start-left",
+        "start-above",
+        "start-below",
+        "start-offset-0-1",
+        "start-offset-0-3",
+    )
+)
 
 PEAK_CONTOUR = "Corner: Peak Contour Error"
 OVERSHOOT = "Corner: Corner Overshoot"
@@ -21,17 +36,20 @@ RESIDUAL = "Corner: Residual Motion"
 FINAL = "Corner: Final Position Error"
 COLLISION = "Execution: Time in Collision"
 
-# The default tracker strays 7.1 mm from the path (brom_drake 1.3.7, Drake 1.60). Without joint
-# friction, which Drake before 1.60 does not simulate, it is 0.07 mm.
-CONTOUR_RANGE = (1e-3, 15e-3)
+# The example's tracker strays 3.7 mm from the path (brom_drake 1.3.7.post1, Drake 1.60).
+CONTOUR_RANGE = (1e-3, 8e-3)
+# Joint friction stops the arm 1.9 mm from the path's end. Without friction, which Drake before 1.60
+# does not simulate, it stops within a micrometer, though it still strays 2.9 mm from the path.
+MIN_FRICTION_ERROR = 1e-3
 # How far an arm that started off the path may end from where the baseline did, and how much more
 # it may overshoot the corners. It ends within a micrometer when it recovers.
 RECOVERY_TOLERANCE = 1e-3
 MAX_RESIDUAL_MOTION = 1e-3
 
 
-def is_start_offset(result: dict) -> bool:
-    return bool((result.get("scenario") or {}).get("start_offset"))
+def starts_off_the_path(result: dict) -> bool:
+    scenario = result.get("scenario") or {}
+    return bool(scenario.get("start_offset") or scenario.get("start_configuration"))
 
 
 def cast_name(result: dict) -> str:
@@ -54,12 +72,12 @@ def find_problems(results: list[dict]) -> list[str]:
             problems.append(f"{name} did not run.")
     casts = {cast_name(result) for result in results}
     problems += [f"No case cast {name}." for name in CASTS if name not in casts]
-    offsets = [result for result in results if is_start_offset(result)]
-    if not offsets:
-        problems.append(
-            "No case started the arm away from the path: is wrench-backend's "
-            "seeds/saphira/tracking.json loaded?"
-        )
+    problems += [
+        f"{name} did not run: is wrench-backend's seeds/saphira/tracking.json loaded?"
+        for name in REMOTE_CASES
+        if name not in by_name
+    ]
+    off_path = [result for result in results if starts_off_the_path(result)]
 
     def metric(result: dict, name: str) -> float | None:
         value = (result.get("metrics") or {}).get(name)
@@ -83,10 +101,16 @@ def find_problems(results: list[dict]) -> list[str]:
     if contour is not None and not low <= contour <= high:
         problems.append(
             f"The baseline's {PEAK_CONTOUR} was {contour * 1e3:.3g} mm, not {low * 1e3:g} to "
-            f"{high * 1e3:g} mm. Far below, joint friction is not simulated."
+            f"{high * 1e3:g} mm."
+        )
+    final = metric(baseline, FINAL)
+    if final is not None and final < MIN_FRICTION_ERROR:
+        problems.append(
+            f"The baseline's {FINAL} was {final * 1e3:.3g} mm, under {MIN_FRICTION_ERROR * 1e3:g} mm: "
+            "joint friction is not simulated."
         )
 
-    for result in offsets:
+    for result in off_path:
         if result.get("status") != "passed":
             continue
         name = result["cast_production_name"]
