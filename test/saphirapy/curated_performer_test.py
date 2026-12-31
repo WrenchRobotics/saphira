@@ -113,7 +113,7 @@ class RunsInTest(unittest.TestCase):
         everywhere = ["inverse_dynamics", "armour"]
         servo = ["position_command", "shaped_position_command"]
         for production, expected in [
-            ("CornerTracking1", everywhere + servo),
+            ("CornerTracking1", ["inverse_dynamics"] + servo),
             ("CircleCalibration1", everywhere),
             ("CornellTech2", everywhere),
             (None, everywhere),
@@ -125,7 +125,11 @@ class RunsInTest(unittest.TestCase):
     def test_the_productions_named_are_supported(self):
         supported = {production.__name__ for production in ALL_SUPPORTED_PRODUCTIONS}
         for performer in performer_registry.CURATED_PERFORMERS:
-            for names in (performer.productions or (), performer.max_time_steps):
+            for names in (
+                performer.productions or (),
+                performer.excluded_productions,
+                performer.max_time_steps,
+            ):
                 self.assertLessEqual(set(names), supported)
 
     def alternatives(self, production, tracker, extra=""):
@@ -145,7 +149,7 @@ class RunsInTest(unittest.TestCase):
         self.assertCountEqual(self.alternatives("CircleCalibration1", ""), ["armour"])
         self.assertCountEqual(
             self.alternatives("CornerTracking1", ""),
-            ["armour", "position_command", "shaped_position_command"],
+            ["position_command", "shaped_position_command"],
         )
 
     def test_a_script_with_its_own_shaper_is_compared_with_the_servo_alone(self):

@@ -24,11 +24,11 @@ For a production with a `JointTrajectoryTracker` role, the casts are the tracker
 | Tracker | What it does | Productions |
 |---|---|---|
 | `inverse_dynamics` | brom_drake's default: joint torques from inverse dynamics with feedback | All |
-| `armour` | ARMOUR's robust tracking controller | All (on `CornerTracking1`, its error bounds have not been checked, and it loses the path under a heavy payload) |
+| `armour` | ARMOUR's robust tracking controller | All except `CornerTracking1`. On the UFACTORY 850, also in `CircleCalibration1`, it loses the path, because its model of the arm has no joint friction |
 | `position_command` | Sends the desired joint positions to a simulated joint servo | `CornerTracking1` |
 | `shaped_position_command` | The same servo, with commands that make up for its lag and friction | `CornerTracking1` |
 
-`CornerTracking1`'s dry joint friction needs Drake 1.60 or newer. Saphira runs an older Drake, so its `friction_scale` has no effect yet. Its `servo_position_gain`, `servo_damping` and `servo_hold_time` only change runs whose tracker has a servo. A start-state case that varies one of these without effect passes with the baseline's metrics, which says nothing about your tracker.
+The UFACTORY 850's joints have dry friction, which `CornerTracking1` scales with `friction_scale`. `CornerTracking1`'s `servo_position_gain`, `servo_damping` and `servo_hold_time` only change runs whose tracker has a servo. A start-state case that varies one of these without effect passes with the baseline's metrics, which says nothing about your tracker.
 
 ## Starter scripts
 

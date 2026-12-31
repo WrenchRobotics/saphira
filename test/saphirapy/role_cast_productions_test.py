@@ -80,8 +80,6 @@ class RoleCastProductionsTest(unittest.TestCase):
             source.write_text(get_production_info("CornerTracking1").starter_text())
             (target,) = find_alternative_actors_for_production(source)
             for option in target["alternatives"]:
-                if option["name"] == "armour":
-                    continue
                 with self.subTest(performer=option["name"]):
                     result = restage_and_run_one(
                         source, "CornerTracking1", Path(tmp), make_swap(target, option)
@@ -103,8 +101,6 @@ class RoleCastProductionsTest(unittest.TestCase):
             source.write_text(script)
             (target,) = find_alternative_actors_for_production(source)
             for option in target["alternatives"]:
-                if option["name"] == "armour":
-                    continue
                 with self.subTest(performer=option["name"]):
                     result = restage_and_run_one(
                         source, "CornerTracking1", Path(tmp), make_swap(target, option)
@@ -113,10 +109,20 @@ class RoleCastProductionsTest(unittest.TestCase):
                     self.assertFalse(result["cast_built"])
                     self.assertIn("unstable at a time step of 0.004", result["cast_refused"])
 
-    @needs_armour
-    def test_corner_tracking_with_armour(self):
-        metrics = self.run_swapped("CornerTracking1").metrics()
-        self.assertLess(metrics["Corner: Peak Contour Error"], 0.01)
+    def test_the_corners_joint_friction_is_simulated(self):
+        """Test the Drake that Saphira pins: older ones ignore ``friction_scale``."""
+        errors = {}
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp) / "starter.py"
+            source.write_text(get_production_info("CornerTracking1").starter_text())
+            for scale in (0.0, 1.0):
+                result = restage_and_run_one(
+                    source, "CornerTracking1", Path(tmp), scenario={"friction_scale": scale}
+                )
+                self.assertEqual(result["exit_code"], 0)
+                errors[scale] = result["metrics"]["Corner: Peak Contour Error"]
+        self.assertLess(errors[0.0], 2e-4)
+        self.assertGreater(errors[1.0], 3e-3)
 
     @needs_armour
     def test_circle_calibration_with_armour(self):

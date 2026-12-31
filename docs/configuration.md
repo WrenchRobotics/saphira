@@ -84,7 +84,7 @@ A start-state case runs the same production and cast with different values for s
 Some Scenario parameters are simulation settings, such as `time_step`, with the subject `simulation` (brom_drake 1.3.4 and later). They are not part of the start state: no `vary` value varies them, and a start-state case that sets one is skipped with a warning. Instead, every case runs with settings Saphira works out for it:
 
 - The production suggests settings for the robot it simulates. brom_drake knows only its own performers: CornellTech2 suggests 1 ms on the Kinova Gen3, CircleCalibration1 1 ms on the WidowX AI, and CornerTracking1 1 ms on the UFACTORY 850.
-- A curated performer from another package states the largest time step it keeps its guarantees at, per production, in Saphira's curated list. A cast that swaps it in runs at no more than that. ARMOUR's tracker needs 0.25 ms on CornellTech2 (the Gen3), and allows 1 ms on CircleCalibration1. Its limit on CornerTracking1 has not been measured.
+- A curated performer from another package states the largest time step it keeps its guarantees at, per production, in Saphira's curated list. A cast that swaps it in runs at no more than that. ARMOUR's tracker needs 0.25 ms on CornellTech2 (the Gen3), and allows 1 ms on CircleCalibration1.
 
 A setting your script passes to the production's constructor (`CornellTech2(time_step=5e-4)`) is kept for every case. The job summary lists the settings each case ran with and why, and each result file records them under `simulation_settings`.
 
