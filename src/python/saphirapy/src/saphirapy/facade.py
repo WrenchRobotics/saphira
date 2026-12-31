@@ -8,7 +8,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Callable
 
@@ -19,6 +19,8 @@ from saphirapy.fanout import (
     DEFAULT_API_URL,
     FANOUT_PATH,
     FanoutResolution,
+    is_simulation_case,
+    merge_fanout_cases,
     api_endpoint,
     kind_label,
     plan_limit_message,
@@ -39,6 +41,15 @@ from saphirapy.performer_install import (
     PerformerEnvironments,
     performers_to_install,
     prepare_performers,
+)
+from saphirapy.simulation_variants import (
+    SIMULATION_VARY,
+    TIME_STEPS_ENV,
+    is_staging,
+    link_simulation_seeds,
+    parse_time_steps,
+    script_sets_time_step,
+    simulation_variants,
 )
 from saphirapy.scenarios import (
     scenario_subjects,
@@ -407,20 +418,27 @@ def run_fanout(
 
 @dataclass(frozen=True)
 class Vary:
-    """A parsed `vary` input: the kinds to vary and, if narrowed, the start-state subjects."""
+    """A parsed `vary` input: the kinds to vary and, if narrowed, the start-state subjects.
+    ``simulation`` asks for simulation variants of every seed (see saphirapy.simulation_variants);
+    it is not a kind, so it is never sent to the Wrench API."""
 
     kinds: list[str] | None
     start_state_subjects: list[str] | None = None
+    simulation: bool = False
 
 
-def parse_vary(raw: str | None) -> Vary:
+def parse_vary(raw: str | None, api_url: str | None = None) -> Vary:
     """Parse a comma-separated `vary` list; empty means the defaults (kinds None).
 
     Accepts the `vary` names (productions, casts, start-state), `start-state.robot`,
     `start-state.object` and `start-state.environment`, and, for older workflows, the deprecated
-    `conditions`, which means the same as start-state.
+    `conditions`, which means the same as start-state. Against the staging Wrench API
+    (``api_url``) it also accepts the hidden `simulation`, which is reported as unknown anywhere
+    else.
     """
     values = [value.strip() for value in (raw or "").split(",") if value.strip()]
+    simulation = SIMULATION_VARY in values and is_staging(api_url)
+    values = [value for value in values if not (simulation and value == SIMULATION_VARY)]
     unknown = [
         value
         for value in values
@@ -442,7 +460,7 @@ def parse_vary(raw: str | None) -> Vary:
         START_STATE_SUBJECT_VALUES[value] for value in values if value in START_STATE_SUBJECT_VALUES
     }
     subjects = None if whole or not chosen else [s for s in START_STATE_SUBJECTS if s in chosen]
-    return Vary(list(dict.fromkeys(kinds)) or None, subjects)
+    return Vary(list(dict.fromkeys(kinds)) or None, subjects, simulation)
 
 
 def parse_kinds(raw: str | None) -> list[str] | None:
@@ -465,6 +483,7 @@ def build_fanout_context(
     fanout_kinds: list[str] | None = None,
     environ: dict[str, str] | None = None,
     start_state_subjects: list[str] | None = None,
+    simulation_cases: bool = False,
 ) -> dict:
     """Describe this run to the fanout service. Every field is a selection hint, not a credential."""
     environ = os.environ if environ is None else environ
@@ -482,6 +501,9 @@ def build_fanout_context(
         context["fanout_kinds"] = fanout_kinds
     if start_state_subjects:
         context["start_state_subjects"] = start_state_subjects
+    if simulation_cases:
+        # Internal (vary: simulation, staging only): also serve the API's simulation cases
+        context["simulation_cases"] = True
     context["local_cases"] = [
         {"case-id": case["case-id"], "production-class": case["production-class"]}
         for case in local_cases[:MAX_CONTEXT_LOCAL_CASES]
@@ -518,6 +540,36 @@ def exhausted_kinds_outputs(exhausted_kinds: list[dict[str, Any]]) -> dict[str, 
     }
 
 
+def with_simulation_variants(
+    resolution: FanoutResolution, time_steps: list[float], script_sets_time_step: bool = False
+) -> tuple[FanoutResolution, int, list[str]]:
+    """
+    ``resolution`` with its simulation cases settled, how many it has, and warnings for the
+    caller to report. The Wrench API's simulation cases are linked to their seeds, then the sweep's
+    variants of every seed (``time_steps``) are added: after fanout, so remote seeds get them as
+    well as local ones. A script that sets ``time_step`` itself gets no simulation cases.
+    """
+    served = [case for case in resolution.cases if is_simulation_case(case)]
+    if script_sets_time_step:
+        if not (served or time_steps):
+            return resolution, 0, []
+        kept = [case for case in resolution.cases if not is_simulation_case(case)]
+        return replace(resolution, cases=kept), 0, [
+            "vary: simulation: the script sets time_step itself, so its cases have no "
+            "simulation cases"
+        ]
+    seeds = merge_fanout_cases(link_simulation_seeds(resolution.cases), [])
+    variants, warnings = simulation_variants(seeds, time_steps) if time_steps else ([], [])
+    cases = merge_fanout_cases(seeds, variants)
+    added = len(cases) - len(seeds)
+    if added < len(variants):
+        warnings.append(
+            f"vary: simulation: {len(variants) - added} variant(s) repeated another case's ID "
+            "or run and were left out"
+        )
+    return replace(resolution, cases=cases), len(served) + added, warnings
+
+
 def write_output(path: str | None, key: str, value: str) -> None:
     if not path:
         return
@@ -551,6 +603,12 @@ def main() -> int:
     parser.add_argument(
         "--fanout-timeout-seconds", type=float, default=os.environ.get(FANOUT_TIMEOUT_ENV, "10")
     )
+    # Hidden and staging-only, like `vary: simulation` itself; see saphirapy.simulation_variants.
+    parser.add_argument(
+        "--simulation-time-steps",
+        default=os.environ.get(TIME_STEPS_ENV, ""),
+        help=argparse.SUPPRESS,
+    )
     parser.add_argument("--max-concurrency", type=int)
     parser.add_argument("--run-timeout-seconds", type=int, default=900)
     parser.add_argument(
@@ -564,7 +622,8 @@ def main() -> int:
         parser.error(f"{PROGRESS_ENV} must be one of {', '.join(PROGRESS_MODES)}")
 
     try:
-        vary = parse_vary(args.kinds)
+        vary = parse_vary(args.kinds, args.api_url)
+        time_steps = parse_time_steps(args.simulation_time_steps) if vary.simulation else []
     except ValueError as error:
         parser.error(str(error))
     kinds = vary.kinds
@@ -584,15 +643,26 @@ def main() -> int:
         endpoint=api_endpoint(args.api_url, FANOUT_PATH),
         timeout_seconds=args.fanout_timeout_seconds,
         context=build_fanout_context(
-            detection, local_cases, kinds, start_state_subjects=vary.start_state_subjects
+            detection,
+            local_cases,
+            kinds,
+            start_state_subjects=vary.start_state_subjects,
+            simulation_cases=vary.simulation,
         ),
         actor_resolver=build_remote_actor_resolver(target_file),
         scenario_validator=validate_start_state_scenario,
         subject_resolver=scenario_subjects,
         script_productions=script_productions(detection),
+        simulation_cases=vary.simulation,
     )
     report_fanout_warnings(resolution.warnings, os.environ.get("GITHUB_STEP_SUMMARY"))
     report_plan_limits(resolution.exhausted_kinds)
+    resolution, simulation_case_count, simulation_warnings = with_simulation_variants(
+        resolution,
+        time_steps,
+        script_sets_time_step=vary.simulation and script_sets_time_step(target_file),
+    )
+    report_fanout_warnings(simulation_warnings, os.environ.get("GITHUB_STEP_SUMMARY"))
     environments = prepare_performers(performers_to_install(resolution.cases))
     for requirement in environments.interpreters:
         action = "Reusing" if requirement in environments.reused else "Prepared"
@@ -618,6 +688,7 @@ def main() -> int:
         "fanout-request-id": resolution.request_id or "",
         "fanout-cases-json": json.dumps(resolution.cases),
         "remote-case-count": str(resolution.remote_case_count),
+        "simulation-case-count": str(simulation_case_count),
         **exhausted_kinds_outputs(resolution.exhausted_kinds),
         "results-directory": str(args.result_directory),
         "result-count": str(len(results)),
