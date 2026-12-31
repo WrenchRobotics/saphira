@@ -101,6 +101,8 @@ class CuratedPerformer:
         The productions it is offered in, by name; None for every production with its role. A
         performer that cannot be built in a production must leave it out here, because a cast
         that fails before it is built fails the user's run.
+    excluded_productions: tuple of str
+        The productions it is not offered in, by name, when it runs in all others.
     refusals: tuple of str
         Texts in the errors with which it refuses settings it cannot work with, such as a time
         step the script sets. A cast that ends in one before it is built says something about the
@@ -122,6 +124,7 @@ class CuratedPerformer:
     max_time_steps: Mapping[str, float] = field(default_factory=dict)
     extra_arguments: Tuple[str, ...] = field(default_factory=tuple)
     productions: Optional[Tuple[str, ...]] = None
+    excluded_productions: Tuple[str, ...] = field(default_factory=tuple)
     refusals: Tuple[str, ...] = field(default_factory=tuple)
     variable: Optional[str] = None
 
@@ -144,8 +147,10 @@ class CuratedPerformer:
     def runs_in(self, production_name: Optional[str]) -> bool:
         """
         Whether it is offered in a production. A production that is not known (None) gets only
-        the performers that run in every one.
+        the performers that ``productions`` does not limit.
         """
+        if production_name in self.excluded_productions:
+            return False
         return self.productions is None or production_name in self.productions
 
     def variable_name(self) -> str:
@@ -236,6 +241,11 @@ CURATED_PERFORMERS: Tuple[CuratedPerformer, ...] = (
         # Kinova Gen3, but not at 0.5 ms (1.27 times V_M) or 1 ms (3.2 times); on the WidowX AI it
         # holds up to 1 ms (the Phase 4 time-step sweep, brom-robust-tracking-ideas 0.1.0).
         max_time_steps={"CornellTech2": 2.5e-4, "CircleCalibration1": 1e-3},
+        # Not in CornerTracking1: the UFACTORY 850's joints have friction there (since Drake 1.60),
+        # which ARMOUR's model lacks. Its torques never overcome it, so the arm stands still, up to
+        # 24 cm from the path, and yet scores well on overshoot and final error. The same happens
+        # in CircleCalibration1 on that arm, but this list goes by production, not by arm.
+        excluded_productions=("CornerTracking1",),
     ),
 )
 

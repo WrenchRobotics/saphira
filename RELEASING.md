@@ -18,8 +18,8 @@ Pushing the tag is the whole release. [`release.yml`](.github/workflows/release.
 1. builds `saphira-productions.json`, the brom_drake productions this release supports (from
    `python -m saphirapy.catalog`), and fails if it drops a production the previous release
    supported;
-2. creates the GitHub Release with generated notes, a `Pins brom_drake X.Y.Z.` line and the
-   catalog attached;
+2. creates the GitHub Release with generated notes, a `Pins brom_drake X.Y.Z and Drake X.Y.Z.`
+   line and the catalog attached;
 3. moves `v0` to the same commit, last, so users on `@v0` only get a release whose catalog was
    built.
 
@@ -40,8 +40,14 @@ the release's catalog matches what users' runners install. Raising the pin is a 
 it reaches every user on `@v0` with the next release. Raise it in its own pull request, where the
 Starters workflow runs every supported production's starter against the new version.
 
+The same goes for Drake, which saphirapy also pins to one exact version. A new version of either
+can change results without breaking anything, and the Starters workflow only checks that the
+starters run. So also compare every starter's metrics on the old and the new version, on each arm
+its production supports, and list what changed in the pull request. The generated release notes
+won't say it, so add it to them by hand. Such a change does not need a new major version.
+
 ## Breaking changes
 
-Removing or renaming an input or output, or changing a default so that results change, needs a new
-major version. Tag `v1.0.0`; the workflow creates `v1` and leaves `v0` alone, so existing users are
-not broken. Update the README examples to the new major version.
+Removing or renaming an input or output, or changing a default so that results change (other than by
+raising a pin, see above), needs a new major version. Tag `v1.0.0`; the workflow creates `v1` and
+leaves `v0` alone, so existing users are not broken. Update the README examples to the new major version.

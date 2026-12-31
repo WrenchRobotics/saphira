@@ -6,12 +6,14 @@ on:
       - 'src/python/saphirapy/**'
       - 'test/saphirapy/**'
       - 'test/data/**'
+      - 'pytest.ini'
       - '.github/workflows/saphirapy-unit-tests.yml'
   pull_request:
     paths:
       - 'src/python/saphirapy/**'
       - 'test/saphirapy/**'
       - 'test/data/**'
+      - 'pytest.ini'
       - '.github/workflows/saphirapy-unit-tests.yml'
   workflow_dispatch:
 
@@ -26,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The only version that both brom_drake 1.x and Drake support.
+        # The version Saphira supports: brom_drake 1.x needs at least 3.14.
         python-version: ['3.14']
 
     steps:

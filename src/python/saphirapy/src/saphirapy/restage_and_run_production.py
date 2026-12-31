@@ -65,6 +65,7 @@ def write_restaging_manifest(
         f"exit_code: {exit_code}",
         "package_versions:",
         f"  brom_drake: {_yaml_scalar(installed_package_version('brom_drake'))}",
+        f"  drake: {_yaml_scalar(installed_package_version('drake'))}",
         f"  saphirapy: {_yaml_scalar(installed_package_version('saphirapy'))}",
         f"current_actors: {_yaml_scalar(current_actors)}",
     ]

@@ -5,8 +5,9 @@ name: Release
 #
 # 1. builds saphira-productions.json (python -m saphirapy.catalog) and fails if it drops a
 #    production the previous release supported, so a script that ran under it keeps running;
-# 2. creates the GitHub Release with generated notes, a "Pins brom_drake X.Y.Z." line (which
-#    saphira-run reads to name the release that pins a user's version) and the catalog attached;
+# 2. creates the GitHub Release with generated notes, a "Pins brom_drake X.Y.Z and Drake X.Y.Z."
+#    line (which saphira-run reads to name the release that pins a user's brom_drake) and the
+#    catalog attached;
 # 3. moves the major tag (v0) to this release, last, so users on saphira-run@v0 only get a
 #    release whose catalog was built and attached.
 #
@@ -86,19 +87,22 @@ jobs:
 
           brom_drake="$(python -c 'import json; print(json.load(open("saphira-productions.json"))["brom_drake_version"])')"
           echo "brom-drake=$brom_drake" >> "$GITHUB_OUTPUT"
+          drake="$(python -c 'import importlib.metadata as m; print(m.version("drake"))')"
+          echo "drake=$drake" >> "$GITHUB_OUTPUT"
 
       - name: Create the GitHub Release
         env:
           BROM_DRAKE: ${{ steps.catalog.outputs.brom-drake }}
+          DRAKE: ${{ steps.catalog.outputs.drake }}
         run: |
           set -euo pipefail
           # gh appends the generated notes after --notes.
           gh release create "$TAG" saphira-productions.json \
             --verify-tag \
             --title "$TAG" \
-            --notes "Pins brom_drake ${BROM_DRAKE}." \
+            --notes "Pins brom_drake ${BROM_DRAKE} and Drake ${DRAKE}." \
             --generate-notes
-          echo "Released \`$TAG\` with brom_drake $BROM_DRAKE." >> "$GITHUB_STEP_SUMMARY"
+          echo "Released \`$TAG\` with brom_drake $BROM_DRAKE and Drake $DRAKE." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Move the major tag to this release
         run: |

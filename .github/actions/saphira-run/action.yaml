@@ -50,7 +50,7 @@ inputs:
     required: false
     default: '900'
   python-version:
-    description: Must be 3.14, the only version that both brom_drake 1.x and Drake support.
+    description: Must be 3.14, the version Saphira supports (brom_drake 1.x needs at least 3.14).
     required: false
     default: '3.14'
   name:
@@ -162,9 +162,9 @@ runs:
             *) refuse "vary can contain productions, casts, start-state, start-state.robot, start-state.object and start-state.environment, not '$value'." ;;
           esac
         done
-        # brom_drake 1.x needs at least 3.14, and Drake publishes wheels up to 3.14.
+        # brom_drake 1.x needs at least 3.14, and Saphira is not tested with anything newer.
         if ! [[ "$PYTHON_VERSION" =~ ^3\.14(\.[0-9]+)?$ ]]; then
-          refuse "python-version must be 3.14, as brom_drake 1.x requires, not '$PYTHON_VERSION'."
+          refuse "python-version must be 3.14, the version Saphira supports, not '$PYTHON_VERSION'."
         fi
         if ! [[ "$RUN_TIMEOUT_SECONDS" =~ ^[1-9][0-9]*$ ]]; then
           refuse "run-timeout-seconds must be a whole number of seconds, not '$RUN_TIMEOUT_SECONDS'."
