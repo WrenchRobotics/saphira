@@ -37,6 +37,13 @@ jobs:
           # seeds/saphira/grasping.json, so staging must have that file seeded.
           - name: Grasping
             path-to-example-run: src/examples/grasping2/ycb_grasp.py
+          # CornerTracking1's remote cases start the arm away from the path. They are in the
+          # backend's seeds/saphira/tracking.json, so staging must have that file seeded.
+          - name: Tracking
+            path-to-example-run: src/examples/tracking1/corner_tracking.py
+            # Narrowed to the robot, as the workflow new users start from is.
+            vary: productions,casts,start-state.robot
+            check: .github/scripts/check_tracking_results.py
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -55,7 +62,7 @@ jobs:
           api-key: ${{ secrets.WRENCH_SAPHIRA_STAGING_API_KEY }}
           # Wrench Saphira [Staging] must post the results; a workflow comment in its place fails the check.
           report-mode: app
-          vary: productions,casts,start-state
+          vary: ${{ matrix.vary || 'productions,casts,start-state' }}
           max-concurrency: '2'
           run-timeout-seconds: '300'
           python-version: ${{ env.PYTHON_VERSION }}
@@ -83,3 +90,11 @@ jobs:
             echo "::error::No remote fanout cases ran."; failed=1
           fi
           exit "$failed"
+
+      # A case passes when its script exits normally, however badly the arm tracked.
+      - name: Check how the arm behaved
+        if: ${{ !cancelled() && matrix.check }}
+        env:
+          CHECK: ${{ matrix.check }}
+          RESULTS: ${{ steps.saphira.outputs.results-directory }}
+        run: python "$CHECK" "$RESULTS"

@@ -39,5 +39,6 @@ installed Saphira version, including each starter's text and related productions
 python -m saphirapy.catalog
 ```
 
-The output is JSON; supported productions appear under `productions`. For a working Saphira
-example, see [`chem.py`](../src/examples/motion_planning1/chem.py).
+The output is JSON; supported productions appear under `productions`. For working Saphira
+examples, see [`chem.py`](../src/examples/motion_planning1/chem.py) for motion planning and
+[`corner_tracking.py`](../src/examples/tracking1/corner_tracking.py) for trajectory tracking.
