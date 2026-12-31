@@ -9,11 +9,18 @@ import unittest
 # Import Drake first to ensure proper binding order
 import pydrake.all  # noqa: F401
 
-from brom_drake.productions.all import ChemLab1, CircleCalibration1, CornerTracking1, ShelfPlanning1
+from brom_drake.productions.all import (
+    ChemLab1,
+    ChemLab2,
+    CircleCalibration1,
+    CornellTech1,
+    CornerTracking1,
+    ShelfPlanning1,
+)
 from brom_drake.productions.catalog import get_production_info
 
 from saphirapy.github_actions_contracts import build_summary
-from saphirapy.production_swap import fit_constructor_call
+from saphirapy.production_swap import constants, fit_constructor_call
 from saphirapy.restage_and_run_production import restage_and_run_one
 from saphirapy.restaging import BromRestagingManager
 
@@ -21,7 +28,8 @@ from saphirapy.restaging import BromRestagingManager
 class FitConstructorCallTest(unittest.TestCase):
     def fit(self, arguments, source, target):
         call = ast.parse(f"P({arguments})", mode="eval").body
-        notes = fit_constructor_call(call, source, target)
+        known = {"WIDOWX": "trossen_widowx_ai", "UF850": "ufactory_uf850", "NONE": None}
+        notes = fit_constructor_call(call, source, target, known)
         return ast.unparse(call)[2:-1], notes
 
     def test_settings(self):
@@ -42,8 +50,38 @@ class FitConstructorCallTest(unittest.TestCase):
                 "start_offset=0.1",
                 [no_widowx, "start_configuration was left out: it was chosen for trossen_widowx_ai"],
             ),
-            # An arm the script computes is left alone
-            (circle, corner, "arm=ARM", "arm=ARM", []),
+            # ... or it can only be read when the script runs
+            (
+                circle,
+                corner,
+                "arm=pick()",
+                "arm=pick()",
+                ["the script computes its arm, so it went to CornerTracking1 unchecked"],
+            ),
+            # A constant of the script is read, and None is the default arm
+            (circle, corner, "arm=WIDOWX", "", [no_widowx]),
+            (circle, corner, "arm=UF850", "arm=UF850", []),
+            (corner, circle, "arm=None", "arm='ufactory_uf850'", []),
+            (corner, circle, "arm=NONE", "arm='ufactory_uf850'", []),
+            # A start that was chosen for the other path
+            (
+                circle,
+                corner,
+                "arm=UF850, start_configuration=[0] * 6",
+                "arm=UF850",
+                ["start_configuration was left out: it was chosen for the path of CircleCalibration1"],
+            ),
+            # Joints that were chosen for another arm, in productions with an arm_variant
+            (
+                CornellTech1,
+                ChemLab2,
+                "arm_variant=SIX, start_configuration=[0] * 6",
+                "",
+                [
+                    "arm_variant was left out: ChemLab2 has no such setting",
+                    "start_configuration was left out: it was chosen for the script's arm",
+                ],
+            ),
             # Settings that only the script's production has
             (
                 corner,
@@ -70,8 +108,47 @@ class FitConstructorCallTest(unittest.TestCase):
                 "arm='ufactory_uf850', path_plane='horizontal'",
                 [],
             ),
-            (corner, circle, "**settings", "**settings, arm='ufactory_uf850'", []),
-            (corner, circle, "*settings", "*settings", []),
+            # An old name without a value, or next to the new one
+            (circle, corner, "arm=UF850, circle_plane=None", "arm=UF850", []),
+            (
+                circle,
+                corner,
+                "arm=UF850, circle_plane='vertical', path_plane='horizontal'",
+                "arm=UF850, path_plane='horizontal'",
+                [],
+            ),
+            # Settings in a dict, and those that nobody can see before the script runs
+            (
+                circle,
+                corner,
+                "**{'arm': 'ufactory_uf850', 'laps': 2}, **dict(time_step=0.002)",
+                "arm='ufactory_uf850', time_step=0.002",
+                ["laps was left out: CornerTracking1 has no such setting"],
+            ),
+            (
+                corner,
+                circle,
+                "time_step=0.002, **settings",
+                "time_step=0.002, **{'arm': 'ufactory_uf850', **settings}",
+                ["the settings that the script passes with ** went to CircleCalibration1 unchecked"],
+            ),
+            (
+                circle,
+                corner,
+                "**settings",
+                "**settings",
+                ["the settings that the script passes with ** went to CornerTracking1 unchecked"],
+            ),
+            (
+                corner,
+                circle,
+                "*settings",
+                "*settings",
+                [
+                    "the script's settings were passed to CircleCalibration1 unchecked, "
+                    "because of its *arguments"
+                ],
+            ),
             # Productions without an arm setting, and no swap at all
             (
                 ChemLab1,
@@ -100,6 +177,23 @@ def main():
 """
 
 
+class ConstantsTest(unittest.TestCase):
+    def test_only_variables_with_one_value(self):
+        script = """
+ARM = "a"
+twice = "a"
+twice = "b"
+computed = pick()
+def f(argument):
+    argument = "a"
+    LOCAL = 2
+for loop in x:
+    pass
+loop = "a"
+"""
+        self.assertEqual(constants(ast.parse(script)), {"ARM": "a", "LOCAL": 2})
+
+
 class SwappedRunsTest(unittest.TestCase):
     def run_in(self, script, target, scenario=None):
         with TemporaryDirectory() as directory:
@@ -123,10 +217,46 @@ class SwappedRunsTest(unittest.TestCase):
         result = self.run_in(SERVO_TRACKER, "CircleCalibration1")
         self.assertEqual(result["exit_code"], 0)
         self.assertLess(result["metrics"]["Circle: Peak Wrist Error"], 0.02)
+        # The time step is the one for the arm that the script keeps
+        self.assertIn("UFACTORY 850", result["simulation_settings"]["time_step"]["reason"])
         self.assertEqual(
             result["swap_notes"],
             ["payload_mass was left out: CircleCalibration1 has no such setting"],
         )
+
+    def test_settings_in_a_variable_can_choose_the_arm(self):
+        script = SERVO_TRACKER.replace(
+            "CornerTracking1(payload_mass=1.0, meshcat_port_number=None)",
+            "CornerTracking1(**settings)",
+        )
+        for settings in ("dict(meshcat_port_number=None)", "dict(arm='ufactory_uf850', meshcat_port_number=None)"):
+            with self.subTest(settings=settings):
+                changed = script.replace("def main", f"settings = {settings}\n\ndef main")
+                result = self.run_in(changed, "CircleCalibration1")
+                self.assertEqual(result["exit_code"], 0)
+                self.assertEqual(len(result["swap_notes"]), 1)
+
+    def test_the_scripts_imports_still_work(self):
+        """Test a script that imports the production from its own module, and uses it twice."""
+        script = SERVO_TRACKER.replace(
+            "import CornerTracking1, PositionCommandTracker",
+            "import PositionCommandTracker\n"
+            "from brom_drake.productions.tracking.corner_tracking1 import CornerTracking1",
+        ).replace(
+            "payload_mass=1.0, meshcat",
+            "**CornerTracking1.Scenario.constructor_kwargs({'path_plane': 'horizontal'}), meshcat",
+        )
+        result = self.run_in(script, "CircleCalibration1")
+        self.assertEqual(result["exit_code"], 0)
+
+    def test_a_time_step_by_position_is_the_scripts(self):
+        script = SERVO_TRACKER.replace("CornerTracking1, Pos", "CircleCalibration1, Pos").replace(
+            "CornerTracking1(payload_mass=1.0, ",
+            "CircleCalibration1('ufactory_uf850', None, 0.1, 'vertical', 10.0, 1.0, None, 0.0, 0.001, ",
+        )
+        result = self.run_in(script, "CornerTracking1")
+        self.assertEqual(result["exit_code"], 0)
+        self.assertEqual(result["simulation_settings"]["time_step"]["source"], "script")
 
     def test_the_scripts_own_production_is_not_changed(self):
         result = self.run_in(SERVO_TRACKER, "CornerTracking1")

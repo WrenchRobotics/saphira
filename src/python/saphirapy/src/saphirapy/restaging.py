@@ -1,11 +1,12 @@
 import ast
+import importlib
 import inspect
 import subprocess
 import sys
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
-from .production_swap import fit_constructor_call, renamed_settings
+from .production_swap import constants, fit_constructor_call, renamed_settings
 from .syntax_tree.production_reference import ProductionReference
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 from .utils import find_all_alternative_productions
@@ -82,6 +83,32 @@ def _is_production_class_name(name: str) -> bool:
     """Whether brom_drake.productions.all exports a production class by this name."""
     candidate = getattr(brom_all, name, None)
     return isinstance(candidate, type) and issubclass(candidate, brom_all.BaseProduction)
+
+def _import_production_in_ast(tree: ast.AST, name: str, new_name: str) -> None:
+    """
+    Makes every import of the production called ``name`` also import ``new_name``, in place. No
+    statement is added or moved, so paths to the tree's nodes stay valid.
+    """
+
+    class AddImport(ast.NodeTransformer):
+        def visit_ImportFrom(self, node: ast.ImportFrom) -> ast.AST:
+            module = node.module or ""
+            if not (module.startswith("brom_drake.productions") or module == "brom_drake.all"):
+                return node
+            if name not in [alias.asname or alias.name for alias in node.names]:
+                return node
+            if hasattr(importlib.import_module(module), new_name):
+                if new_name not in [alias.asname or alias.name for alias in node.names]:
+                    node.names.append(ast.alias(name=new_name))
+                return node
+            # (The production's own module, which does not have the other one)
+            extra = ast.ImportFrom(
+                module="brom_drake.all", names=[ast.alias(name=new_name)], level=0
+            )
+            return ast.If(test=ast.Constant(True), body=[node, extra], orelse=[])
+
+    AddImport().visit(tree)
+
 
 def force_watcher_in_ast(tree: ast.AST, production_class: type) -> ast.AST:
     """
@@ -217,6 +244,9 @@ class BromRestagingManager:
             output_dir = Path(output_dir)
             
         self.output_dir: Path = output_dir
+        #: What the last replace_production_in_ast() had to change in the script's settings; see
+        #: saphirapy.production_swap
+        self.swap_notes: List[str] = []
 
     def _iter_nodes_with_paths(self, tree: ast.AST) -> Iterator[Tuple[ast.AST, NodePath]]:
         """
@@ -1012,17 +1042,12 @@ class BromRestagingManager:
         """
         # Copy the original tree to avoid modifying it in place
         out = deepcopy(tree)
+        self.swap_notes = []
 
-        # First, we need to replace the import statement for the original production class with an import statement for the new production class if they are different.
-        # We will look for import statements that import the original production class and modify them to import the new production class instead.
-        for node in ast.walk(out):
-            if isinstance(node, ast.ImportFrom) and node.module and (
-                node.module.startswith("brom_drake.productions") or node.module == "brom_drake.all"
-            ):
-                for alias in node.names:
-                    if alias.asname == ref.production_class.__name__ or alias.name == ref.production_class.__name__:
-                        alias.name = new_production.__name__
-                        alias.asname = None  # Remove any aliasing to simplify
+        # First, import the new production next to the original one. The script may still use the
+        # original's name elsewhere, so that stays.
+        if new_production is not ref.production_class:
+            _import_production_in_ast(out, ref.production_class.__name__, new_production.__name__)
 
         # Second, find and replace using the captured path from the original tree.
         node = self._node_at_path(out, ref.node_path)
@@ -1043,9 +1068,8 @@ class BromRestagingManager:
             # Replace the original production class with the new production class in the node
             node.value.func = ast.Name(id=new_production.__name__, ctx=ast.Load())
 
-            #: What had to change in the script's settings; see saphirapy.production_swap
             self.swap_notes = fit_constructor_call(
-                node.value, ref.production_class, new_production
+                node.value, ref.production_class, new_production, constants(tree)
             )
 
         return ast.fix_missing_locations(out)
