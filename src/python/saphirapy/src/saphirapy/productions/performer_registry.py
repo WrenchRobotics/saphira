@@ -147,7 +147,7 @@ class CuratedPerformer:
     def runs_in(self, production_name: Optional[str]) -> bool:
         """
         Whether it is offered in a production. A production that is not known (None) gets only
-        the performers that have no such list.
+        the performers that ``productions`` does not limit.
         """
         if production_name in self.excluded_productions:
             return False
@@ -242,8 +242,9 @@ CURATED_PERFORMERS: Tuple[CuratedPerformer, ...] = (
         # holds up to 1 ms (the Phase 4 time-step sweep, brom-robust-tracking-ideas 0.1.0).
         max_time_steps={"CornellTech2": 2.5e-4, "CircleCalibration1": 1e-3},
         # Not in CornerTracking1: the UFACTORY 850's joints have friction there (since Drake 1.60),
-        # which ARMOUR's model lacks, and it leaves the path by 24 cm. The same happens in
-        # CircleCalibration1 on that arm, but this list goes by production, not by arm.
+        # which ARMOUR's model lacks. Its torques never overcome it, so the arm stands still, up to
+        # 24 cm from the path, and yet scores well on overshoot and final error. The same happens
+        # in CircleCalibration1 on that arm, but this list goes by production, not by arm.
         excluded_productions=("CornerTracking1",),
     ),
 )

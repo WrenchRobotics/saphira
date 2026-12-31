@@ -9,7 +9,7 @@ inputs:
     description: Newline-separated directories containing per-run result JSON files (searched recursively).
     required: true
   python-version:
-    description: Must be 3.14, the only version that both brom_drake 1.x and Drake support.
+    description: Must be 3.14, the version Saphira supports (brom_drake 1.x needs at least 3.14).
     required: false
     default: '3.14'
   detected-parent:

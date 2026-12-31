@@ -8,7 +8,7 @@ version when there is one. Saphira never switches releases by itself.
 
     saphira-check-brom-drake --installed-before 1.2.3
 
-The release workflow writes "Pins brom_drake X.Y.Z." into each release's notes, which is how a
+The release workflow writes "Pins brom_drake X.Y.Z and Drake X.Y.Z." into each release's notes, which is how a
 release's pin is found here without downloading anything else.
 """
 

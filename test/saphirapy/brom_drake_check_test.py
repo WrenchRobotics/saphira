@@ -28,6 +28,7 @@ class TestReleasePins(unittest.TestCase):
     def test_reads_the_pin_line(self):
         self.assertEqual(release_pin("Pins brom_drake 1.2.5.\n\nNotes"), "1.2.5")
         self.assertEqual(release_pin("Pins brom_drake 1.3.0rc1."), "1.3.0rc1")
+        self.assertEqual(release_pin("Pins brom_drake 1.3.7 and Drake 1.60.0.\n"), "1.3.7")
         self.assertIsNone(release_pin("First alpha release"))
         self.assertIsNone(release_pin(None))
 

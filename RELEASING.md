@@ -18,8 +18,8 @@ Pushing the tag is the whole release. [`release.yml`](.github/workflows/release.
 1. builds `saphira-productions.json`, the brom_drake productions this release supports (from
    `python -m saphirapy.catalog`), and fails if it drops a production the previous release
    supported;
-2. creates the GitHub Release with generated notes, a `Pins brom_drake X.Y.Z.` line and the
-   catalog attached;
+2. creates the GitHub Release with generated notes, a `Pins brom_drake X.Y.Z and Drake X.Y.Z.`
+   line and the catalog attached;
 3. moves `v0` to the same commit, last, so users on `@v0` only get a release whose catalog was
    built.
 
@@ -39,6 +39,11 @@ saphirapy pins one exact brom_drake version (`brom_drake==X.Y.Z` in
 the release's catalog matches what users' runners install. Raising the pin is a release decision:
 it reaches every user on `@v0` with the next release. Raise it in its own pull request, where the
 Starters workflow runs every supported production's starter against the new version.
+
+The same goes for Drake, which saphirapy also pins to one exact version. A new Drake can change
+results without breaking anything, and the Starters workflow only checks that the starters run. So
+also compare every starter's metrics on the old and the new version, list what changed in the pull
+request, and name it in the release notes. Such a change does not need a new major version.
 
 ## Breaking changes
 

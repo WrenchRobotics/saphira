@@ -1,5 +1,6 @@
 import ast
 from contextlib import redirect_stderr
+from importlib.metadata import version
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -57,6 +58,7 @@ class TestRestageAndRunProduction(unittest.TestCase):
             self.assertIn('cast_production_name: "ChemLab1"', manifest)
             self.assertIn('production_class: "ChemLab1"', manifest)
             self.assertIn("package_versions:\n  brom_drake:", manifest)
+            self.assertIn(f"\n  drake: {version('drake')}\n", manifest.replace('"', ""))
             self.assertIn("  saphirapy:", manifest)
             self.assertIn("current_actors: []", manifest)
             self.assertIn("actor_variant: null", manifest)
