@@ -1,0 +1,92 @@
+name: Saphira Run (Staging, Simulation Sweep)
+
+# Exercises the hidden, staging-only `vary: simulation`, from both of its sources:
+# - the staging Wrench API's simulation seeds (wrench-backend's seeds/saphira/simulation.json),
+#   which Saphira asks for with simulation_cases; and
+# - the sweep below, which reruns every seed case, remote ones included, at each time step.
+# Advisory, like the other staging check: a failure can come from saphira, the backend, or
+# staging being down. Until staging has migration 0021, SAPHIRA_SIMULATION_CASES_ENABLED and the
+# simulation seeds, the API serves no simulation cases and this check only warns about it.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  # Sends a GitHub Actions OIDC token with the fanout request and the report.
+  id-token: write
+  # Only for the workflow's own PR comment, the fallback when the app cannot post.
+  pull-requests: write
+
+env:
+  PYTHON_VERSION: '3.14'
+  API_BASE: https://api-staging.wrenchrobotics.com
+  # The sweep's time steps (s); the API's simulation seeds cover 0.5 ms and 2 ms already.
+  SAPHIRA_SIMULATION_TIME_STEPS: '1e-3'
+
+jobs:
+  saphira-simulation-sweep:
+    # Fork PRs do not receive secrets, so only run PRs opened from this repository.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    name: Run Saphira with a staging time-step sweep
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check staging backend health
+        run: curl --fail --silent --show-error --retry 3 --retry-all-errors --max-time 10 "$API_BASE/healthz"
+
+      - name: Run Saphira with remote fanout and the sweep
+        id: saphira
+        uses: ./.github/actions/saphira-run
+        with:
+          path-to-example-run: src/examples/motion_planning1/chem.py
+          fanout-source: remote
+          api-url: ${{ env.API_BASE }}
+          api-key: ${{ secrets.WRENCH_SAPHIRA_STAGING_API_KEY }}
+          report-mode: app
+          # start-state keeps the run small: the baseline and staging's start-state seeds, the
+          # API's simulation seeds, and the sweep of each seed.
+          vary: start-state,simulation
+          max-concurrency: '2'
+          run-timeout-seconds: '300'
+          python-version: ${{ env.PYTHON_VERSION }}
+          name: Staging Simulation Sweep
+
+      - name: Verify the sweep
+        if: ${{ !cancelled() }}
+        env:
+          REMOTE_STATUS: ${{ steps.saphira.outputs.remote-status }}
+          REMOTE_CASE_COUNT: ${{ steps.saphira.outputs.remote-case-count }}
+          SIMULATION_CASE_COUNT: ${{ steps.saphira.outputs.simulation-case-count }}
+          RESULTS_DIRECTORY: ${{ steps.saphira.outputs.results-directory }}
+        run: |
+          failed=0
+          if [ "$REMOTE_STATUS" != 'available' ]; then
+            echo "::error::Remote fanout status was '${REMOTE_STATUS}', not 'available'."; failed=1
+          fi
+          if [ "${REMOTE_CASE_COUNT:-0}" -lt 1 ]; then
+            echo "::error::No remote fanout cases ran, so no remote seed could be swept."; failed=1
+          fi
+          if [ "${SIMULATION_CASE_COUNT:-0}" -lt 1 ]; then
+            echo "::error::vary: simulation added no cases."; failed=1
+          fi
+          shopt -s nullglob
+          # Sweep variants of remote seeds; the API's own simulation cases are counted below
+          remote_variants=()
+          for result in "$RESULTS_DIRECTORY"/wrench-*-dt-*.json; do
+            case "$(basename "$result")" in wrench-simulation-*) ;; *) remote_variants+=("$result") ;; esac
+          done
+          if [ "${#remote_variants[@]}" -lt 1 ]; then
+            echo "::error::No remote seed got a simulation variant."; failed=1
+          fi
+          served=("$RESULTS_DIRECTORY"/wrench-simulation-*.json)
+          if [ "${#served[@]}" -lt 1 ]; then
+            echo "::warning::The staging Wrench API served no simulation cases. It needs migration 0021, SAPHIRA_SIMULATION_CASES_ENABLED=true and wrench-backend's seeds/saphira/simulation.json loaded."
+          fi
+          echo "Simulation cases: ${SIMULATION_CASE_COUNT:-0}; served by the API: ${#served[@]}; sweep variants of remote seeds: ${#remote_variants[@]}."
+          exit "$failed"

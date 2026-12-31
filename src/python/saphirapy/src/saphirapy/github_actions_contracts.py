@@ -33,6 +33,7 @@ from saphirapy.fanout import (
     plan_limit_message,
 )
 from saphirapy.scenarios import CONDITIONS_COMPARISON_TYPE, SCENARIO_METADATA_PREFIX
+from saphirapy.simulation_variants import SIMULATION_COMPARISON_TYPE
 
 
 # The exit code of a case that ran out of time, from `timeout` or the facade's own limit.
@@ -42,7 +43,6 @@ TIMEOUT_EXIT_CODE = 124
 SIMULATION_OUTCOME_STATUSES = frozenset({"timed-out"})
 # The comparison types the PR comment groups results by.
 # "simulation" cases are internal (staging-only); see saphirapy.simulation_variants.
-SIMULATION_COMPARISON_TYPE = "simulation"
 COMPARISON_TYPES = frozenset(
     {"actor", "production", CONDITIONS_COMPARISON_TYPE, SIMULATION_COMPARISON_TYPE, "unmapped"}
 )
@@ -308,8 +308,9 @@ def with_swap_metadata(
     """Record the swaps a case makes in its comparison metadata.
 
     Entries about the swaps always describe the ones this runner resolved and makes, so any the
-    fanout service sent are replaced, and a cast case is an actor case even if it sent none. Its
-    other entries, such as a description, are kept.
+    fanout service sent are replaced, and a cast case is an actor case even if it sent none
+    (except a ``vary: simulation`` variant, which stays a simulation case). Its other entries,
+    such as a description, are kept.
     """
     swaps = actor_swaps(actor_variant_json)
     if not swaps:
@@ -326,6 +327,10 @@ def with_swap_metadata(
         for key, value in (metadata or {}).items()
         if key != "roles-changed" and not str(key).startswith(SWAP_METADATA_PREFIX)
     }
+    if kept.get("comparison-type") == SIMULATION_COMPARISON_TYPE:
+        # A simulation variant of a cast seed: its swaps are recorded, but it stays a
+        # simulation case, compared with its seed rather than with the baseline
+        made.pop("comparison-type", None)
     return {**kept, **made}
 
 
@@ -741,7 +746,8 @@ def _append_simulation_section(lines, rows, simulation_rows, result_values) -> N
             step = (row.get("simulation_settings") or {}).get("time_step", {}).get("value")
         table_rows.append(
             [
-                seed_name.replace("|", "\\|"),
+                # A Wrench API simulation case whose production has no plain case in this run
+                seed_name.replace("|", "\\|") or "(none in this run)",
                 # A seed with no suggested step ran at the production's own default
                 "default" if step is None else f"{float(step):g}",
                 row["production"].replace("|", "\\|"),

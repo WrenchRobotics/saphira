@@ -19,6 +19,7 @@ from saphirapy.fanout import (
     DEFAULT_API_URL,
     FANOUT_PATH,
     FanoutResolution,
+    is_simulation_case,
     merge_fanout_cases,
     api_endpoint,
     kind_label,
@@ -45,7 +46,9 @@ from saphirapy.simulation_variants import (
     SIMULATION_VARY,
     TIME_STEPS_ENV,
     is_staging,
+    link_simulation_seeds,
     parse_time_steps,
+    script_sets_time_step,
     simulation_variants,
 )
 from saphirapy.scenarios import (
@@ -474,6 +477,7 @@ def build_fanout_context(
     fanout_kinds: list[str] | None = None,
     environ: dict[str, str] | None = None,
     start_state_subjects: list[str] | None = None,
+    simulation_cases: bool = False,
 ) -> dict:
     """Describe this run to the fanout service. Every field is a selection hint, not a credential."""
     environ = os.environ if environ is None else environ
@@ -491,6 +495,9 @@ def build_fanout_context(
         context["fanout_kinds"] = fanout_kinds
     if start_state_subjects:
         context["start_state_subjects"] = start_state_subjects
+    if simulation_cases:
+        # Internal (vary: simulation, staging only): also serve the API's simulation cases
+        context["simulation_cases"] = True
     context["local_cases"] = [
         {"case-id": case["case-id"], "production-class": case["production-class"]}
         for case in local_cases[:MAX_CONTEXT_LOCAL_CASES]
@@ -528,21 +535,33 @@ def exhausted_kinds_outputs(exhausted_kinds: list[dict[str, Any]]) -> dict[str, 
 
 
 def with_simulation_variants(
-    resolution: FanoutResolution, time_steps: list[float]
-) -> tuple[FanoutResolution, int]:
+    resolution: FanoutResolution, time_steps: list[float], script_sets_time_step: bool = False
+) -> tuple[FanoutResolution, int, list[str]]:
     """
-    ``resolution`` with the simulation variants of its cases (its seeds) added, and how many
-    were added. After fanout, so remote seeds get them as well as local ones.
+    ``resolution`` with its simulation cases settled, how many it has, and warnings for the
+    caller to report. The Wrench API's simulation cases are linked to their seeds, then the sweep's
+    variants of every seed (``time_steps``) are added: after fanout, so remote seeds get them as
+    well as local ones. A script that sets ``time_step`` itself gets no simulation cases.
     """
-    if not time_steps:
-        return resolution, 0
-    variants, warnings = simulation_variants(resolution.cases, time_steps)
-    report_fanout_warnings(warnings, os.environ.get("GITHUB_STEP_SUMMARY"))
-    cases = merge_fanout_cases(resolution.cases, variants)
-    return (
-        replace(resolution, cases=cases, warnings=[*resolution.warnings, *warnings]),
-        len(cases) - len(resolution.cases),
-    )
+    served = [case for case in resolution.cases if is_simulation_case(case)]
+    if script_sets_time_step:
+        if not (served or time_steps):
+            return resolution, 0, []
+        kept = [case for case in resolution.cases if not is_simulation_case(case)]
+        return replace(resolution, cases=kept), 0, [
+            "vary: simulation: the script sets time_step itself, so its cases have no "
+            "simulation cases"
+        ]
+    seeds = merge_fanout_cases(link_simulation_seeds(resolution.cases), [])
+    variants, warnings = simulation_variants(seeds, time_steps) if time_steps else ([], [])
+    cases = merge_fanout_cases(seeds, variants)
+    added = len(cases) - len(seeds)
+    if added < len(variants):
+        warnings.append(
+            f"vary: simulation: {len(variants) - added} variant(s) repeated another case's ID "
+            "or run and were left out"
+        )
+    return replace(resolution, cases=cases), len(served) + added, warnings
 
 
 def write_output(path: str | None, key: str, value: str) -> None:
@@ -618,16 +637,26 @@ def main() -> int:
         endpoint=api_endpoint(args.api_url, FANOUT_PATH),
         timeout_seconds=args.fanout_timeout_seconds,
         context=build_fanout_context(
-            detection, local_cases, kinds, start_state_subjects=vary.start_state_subjects
+            detection,
+            local_cases,
+            kinds,
+            start_state_subjects=vary.start_state_subjects,
+            simulation_cases=vary.simulation,
         ),
         actor_resolver=build_remote_actor_resolver(target_file),
         scenario_validator=validate_start_state_scenario,
         subject_resolver=scenario_subjects,
         script_productions=script_productions(detection),
+        simulation_cases=vary.simulation,
     )
     report_fanout_warnings(resolution.warnings, os.environ.get("GITHUB_STEP_SUMMARY"))
     report_plan_limits(resolution.exhausted_kinds)
-    resolution, simulation_case_count = with_simulation_variants(resolution, time_steps)
+    resolution, simulation_case_count, simulation_warnings = with_simulation_variants(
+        resolution,
+        time_steps,
+        script_sets_time_step=vary.simulation and script_sets_time_step(target_file),
+    )
+    report_fanout_warnings(simulation_warnings, os.environ.get("GITHUB_STEP_SUMMARY"))
     environments = prepare_performers(performers_to_install(resolution.cases))
     for requirement in environments.interpreters:
         action = "Reusing" if requirement in environments.reused else "Prepared"

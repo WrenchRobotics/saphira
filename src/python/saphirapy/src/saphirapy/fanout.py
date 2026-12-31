@@ -19,6 +19,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from saphirapy.cast_swaps import MAX_SWAPS_PER_CASE, combination_problem, combined_variant
+from saphirapy.simulation_variants import SIMULATION_COMPARISON_TYPE
 from saphirapy.github_oidc import (
     OIDC_HEADER,
     OIDCTokenError,
@@ -48,6 +49,8 @@ CODE_FIELDS = frozenset(
 )
 # Remote identifiers become file paths, artifact names, and class lookups on the runner.
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+# The coarsest time step (s) a Wrench API simulation case may set (the backend refuses coarser).
+MAX_REMOTE_TIME_STEP = 0.1
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]{0,199}$")
 # The service's fanout request ID, echoed back in reports; anything else is ignored.
 _REQUEST_ID = re.compile(r"^[A-Za-z0-9-]{1,64}$")
@@ -432,11 +435,31 @@ def _check_remote_case(
     )
 
 
+def is_simulation_case(case: Mapping[str, Any]) -> bool:
+    """Whether a case is one of the Wrench API's internal simulation cases (another time step)."""
+    try:
+        metadata = json.loads(case.get("comparison-metadata-json") or "{}")
+    except (TypeError, json.JSONDecodeError):
+        return False
+    return isinstance(metadata, dict) and metadata.get("comparison-type") == SIMULATION_COMPARISON_TYPE
+
+
+def _simulation_scenario_problem(scenario: Any) -> str | None:
+    """Why a simulation case's scenario isn't just its time step, or None."""
+    if not isinstance(scenario, dict) or set(scenario) != {"time_step"}:
+        return "a simulation case's scenario must be exactly its time_step"
+    step = scenario["time_step"]
+    if not _is_number(step) or not 0 < step <= MAX_REMOTE_TIME_STEP:
+        return f"its time_step must be a number of seconds in (0, {MAX_REMOTE_TIME_STEP}]"
+    return None
+
+
 def prepare_remote_cases(
     remote_cases: list[Any],
     actor_resolver: ActorResolver | None = None,
     scenario_validator: ScenarioValidator | None = None,
     script_productions: frozenset[str] | None = None,
+    simulation_cases: bool = False,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Apply the trust boundary to remote cases, expand actor references locally, and check
     scenario values against the production's Scenario.
@@ -446,6 +469,10 @@ def prepare_remote_cases(
     Saphira cannot resolve, scenario values the production does not accept, and productions not in
     ``script_productions``: the script's own and its related ones (None for no such check). Another
     production may have other roles, so the script's cast does not fit it.
+
+    Simulation cases (comparison type ``simulation``) are kept only when ``simulation_cases``
+    (the run asked for them, see ``saphirapy.simulation_variants``), and their scenario must be
+    exactly a time step; it is not a start state, so the scenario validator does not see it.
     """
     checked = [_check_remote_case(case, index) for index, case in enumerate(remote_cases)]
 
@@ -471,7 +498,15 @@ def prepare_remote_cases(
                 if problem is not None:
                     raise RemoteActorUnavailable(f"its actors cannot share one run: {problem}")
                 case = {**case, "actor-variant-json": json.dumps(combined_variant(swaps))}
-            if scenario is not None:
+            if is_simulation_case(case):
+                if not simulation_cases:
+                    raise ScenarioUnavailable(
+                        "simulation cases are internal and this run did not ask for them"
+                    )
+                problem = _simulation_scenario_problem(scenario)
+                if problem is not None:
+                    raise ScenarioUnavailable(problem)
+            elif scenario is not None:
                 if scenario_validator is None:
                     raise ScenarioUnavailable("no scenario validator is available")
                 # Keep Brom's normalized values (poses in rpy form), so equal scenarios match.
@@ -496,7 +531,8 @@ def filter_start_state_cases(
     warnings: list[str] = []
     for case in cases:
         scenario = case.get("scenario-json")
-        if not scenario:
+        # A simulation case's scenario is its time step, not a start state
+        if not scenario or is_simulation_case(case):
             kept.append(case)
             continue
         case_id = case.get("case-id") or case.get("production-class")
@@ -625,6 +661,7 @@ def resolve_fanout(
     script_productions: frozenset[str] | None = None,
     environ: Mapping[str, str] | None = None,
     opener: Callable[..., HTTPResponse] = urlopen,
+    simulation_cases: bool = False,
 ) -> FanoutResolution:
     """Resolve local cases and optional remote additions.
 
@@ -685,7 +722,7 @@ def resolve_fanout(
         raise
 
     remote_cases, warnings = prepare_remote_cases(
-        remote.cases, actor_resolver, scenario_validator, script_productions
+        remote.cases, actor_resolver, scenario_validator, script_productions, simulation_cases
     )
     requested = (context or {}).get("start_state_subjects")
     if requested and remote.start_state_subjects != frozenset(requested):

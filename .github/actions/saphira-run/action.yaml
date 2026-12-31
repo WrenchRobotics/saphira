@@ -81,6 +81,9 @@ outputs:
   remote-case-count:
     description: How many of the cases that ran came from remote fanout.
     value: ${{ steps.run-facade.outputs.remote-case-count }}
+  simulation-case-count:
+    description: Internal. How many cases vary simulation added; staging only.
+    value: ${{ steps.run-facade.outputs.simulation-case-count }}
   exhausted-kinds:
     description: >-
       Comma-separated fanout kinds left out because the account's monthly plan limit for them is
@@ -151,6 +154,11 @@ runs:
           case "$value" in
             ''|productions|casts|start-state|start-state.robot|start-state.object|start-state.environment) ;;
             conditions) echo "::warning title=Saphira input::conditions is deprecated and will be removed in a future release. Use start-state instead." ;;
+            # Internal: accepted only against the staging Wrench API (saphirapy.simulation_variants)
+            simulation)
+              if [[ ! "$API_URL" =~ ^https://api-staging\.wrenchrobotics\.com/?$ ]]; then
+                refuse "vary can contain productions, casts, start-state, start-state.robot, start-state.object and start-state.environment, not '$value'."
+              fi ;;
             *) refuse "vary can contain productions, casts, start-state, start-state.robot, start-state.object and start-state.environment, not '$value'." ;;
           esac
         done
