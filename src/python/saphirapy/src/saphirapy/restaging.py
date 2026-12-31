@@ -38,6 +38,8 @@ CastTarget = CastCallReference | RoleArgumentReference
 #: A cast case that fails before setting it could not even be set up (a "cast error"); one that
 #: fails after it was set up and then failed in simulation.
 CAST_BUILT_FLAG = "__saphira_cast_built__"
+#: Where the text of the error that ended a restaged script is kept, on its module
+SCRIPT_ERROR = "__saphira_error__"
 
 
 def production_role_names(production_class: type) -> List[str]:

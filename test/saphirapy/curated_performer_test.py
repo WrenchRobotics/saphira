@@ -1,12 +1,24 @@
 """Curated performers' generated code: extra factory arguments and variable names."""
 
 import ast
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from saphirapy.fanout import RemoteActorUnavailable
+from saphirapy.github_actions_contracts import (
+    build_remote_actor_resolver,
+    find_alternative_actors_for_production,
+)
 from saphirapy.productions import performer_registry
-from saphirapy.productions.performer_registry import CuratedPerformer, get_curated_performer
+from saphirapy.productions.performer_registry import (
+    CuratedPerformer,
+    get_curated_performer,
+    performers_for_role,
+)
+from saphirapy.productions.relationships import ALL_SUPPORTED_PRODUCTIONS
 
 OBSTACLES = (
     "obstacles=[({production}.obstacle_center, {production}.obstacle_size)] "
@@ -90,6 +102,89 @@ class ToOptionTest(unittest.TestCase):
                 get_curated_performer("armour", "JointTrajectoryTracker").variable_name(),
                 "saphira_armour",
             )
+
+
+class RunsInTest(unittest.TestCase):
+    """Performers that run only in some productions."""
+
+    ROLE = "JointTrajectoryTracker"
+
+    def test_names_for_each_production(self):
+        everywhere = ["inverse_dynamics", "armour"]
+        servo = ["position_command", "shaped_position_command"]
+        for production, expected in [
+            ("CornerTracking1", everywhere + servo),
+            ("CircleCalibration1", everywhere),
+            ("CornellTech2", everywhere),
+            (None, everywhere),
+        ]:
+            with self.subTest(production=production):
+                names = [p.name for p in performers_for_role(self.ROLE, production)]
+                self.assertCountEqual(names, expected)
+
+    def test_the_productions_named_are_supported(self):
+        supported = {production.__name__ for production in ALL_SUPPORTED_PRODUCTIONS}
+        for performer in performer_registry.CURATED_PERFORMERS:
+            for names in (performer.productions or (), performer.max_time_steps):
+                self.assertLessEqual(set(names), supported)
+
+    def alternatives(self, production, tracker, extra=""):
+        source = (
+            f"from brom_drake.all import {production}, PositionCommandTracker\n"
+            f"{extra}"
+            f"production = {production}()\n"
+            f"diagram, context = production.easy_cast_and_build({tracker})\n"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            script = Path(directory) / "script.py"
+            script.write_text(source)
+            ((target),) = find_alternative_actors_for_production(script)
+        return [alternative["name"] for alternative in target["alternatives"]]
+
+    def test_a_script_is_offered_only_what_runs_in_its_production(self):
+        self.assertCountEqual(self.alternatives("CircleCalibration1", ""), ["armour"])
+        self.assertCountEqual(
+            self.alternatives("CornerTracking1", ""),
+            ["armour", "position_command", "shaped_position_command"],
+        )
+
+    def test_a_script_with_its_own_shaper_is_compared_with_the_servo_alone(self):
+        names = self.alternatives(
+            "CornerTracking1",
+            "tracker=PositionCommandTracker("
+            "production.station.controller_plant, shaper=my_shaper)",
+        )
+        self.assertIn("position_command", names)
+        self.assertIn("shaped_position_command", names)
+
+    def test_only_a_performers_own_refusal_counts(self):
+        unstable = f"{performer_registry.UNSTABLE_SERVO} at a time step of 0.004 s"
+        servo, armour = ("position_command", self.ROLE), ("armour", self.ROLE)
+        for swaps, error, expected in [
+            ([servo], unstable, True),
+            ([("bidirectional_rrt", None), servo], unstable, True),
+            ([armour], unstable, False),
+            ([("position_command", "OnlineMotionPlanner")], unstable, False),
+            ([servo], "position_gain must be positive; received 0.", False),
+            ([servo, armour], "the performer has no port called torque", False),
+            ([servo], "", False),
+            ([], unstable, False),
+        ]:
+            with self.subTest(swaps=swaps, error=error):
+                self.assertEqual(performer_registry.cast_refusal(swaps, error), expected)
+
+    def test_the_wrench_api_cannot_ask_for_one_that_does_not_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            script = Path(directory) / "script.py"
+            script.write_text(
+                "from brom_drake.all import CircleCalibration1\n"
+                "production = CircleCalibration1()\n"
+                "diagram, context = production.easy_cast_and_build()\n"
+            )
+            resolve = build_remote_actor_resolver(script)
+            with self.assertRaisesRegex(RemoteActorUnavailable, "is not an alternative"):
+                resolve(0, "position_command")
+            self.assertEqual(resolve(0, "armour")["name"], "armour")
 
 
 if __name__ == "__main__":

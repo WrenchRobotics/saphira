@@ -1,5 +1,5 @@
-"""Tests the Production Metrics evaluator: CircleCalibration1 and CornellTech2 report their own
-metrics, with brom_drake's definitions of how to compare them."""
+"""Tests the Production Metrics evaluator: CircleCalibration1, CornerTracking1 and
+CornellTech2 report their own metrics, with brom_drake's definitions of how to compare them."""
 
 import unittest
 
@@ -7,7 +7,7 @@ import unittest
 import pydrake.all  # noqa: F401
 
 from brom_drake.productions.motion_planning.online import CORNELL_TECH2_METRICS
-from brom_drake.productions.tracking import CIRCLE_CALIBRATION1_METRICS
+from brom_drake.productions.tracking import CIRCLE_CALIBRATION1_METRICS, CORNER_TRACKING1_METRICS
 
 from saphirapy.productions.evaluators.production_metrics import ProductionMetricsEvaluator
 from saphirapy.productions.evaluators.registry import EVALUATORS, metric_definitions
@@ -39,14 +39,17 @@ class ProductionMetricsEvaluatorTest(unittest.TestCase):
 
     def test_definitions_come_from_brom_drake(self):
         definitions = metric_definitions()
-        for table in (CIRCLE_CALIBRATION1_METRICS, CORNELL_TECH2_METRICS):
+        for table in (CIRCLE_CALIBRATION1_METRICS, CORNER_TRACKING1_METRICS, CORNELL_TECH2_METRICS):
             for name, definition in table.items():
                 with self.subTest(metric=name):
                     self.assertEqual(definitions[name], dict(definition))
 
-    def test_it_runs_on_both_productions_with_roles(self):
+    def test_it_runs_on_the_productions_with_roles(self):
         placed = dict(EVALUATORS)[ProductionMetricsEvaluator]
-        self.assertEqual({cls.__name__ for cls in placed}, {"CircleCalibration1", "CornellTech2"})
+        self.assertEqual(
+            {cls.__name__ for cls in placed},
+            {"CircleCalibration1", "CornerTracking1", "CornellTech2"},
+        )
 
 
 if __name__ == "__main__":

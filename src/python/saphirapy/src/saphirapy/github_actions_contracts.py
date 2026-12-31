@@ -60,6 +60,7 @@ def case_status(exit_code: Any, simulation_outcome: Any = None) -> str:
 #   contract, is broken, so it fails the run like any failure.
 # - cast-failed: after its cast was built, in simulation. The alternative failing says something
 #   about the alternative, not about the pull request, so it is reported but does not fail the run.
+#   So does a curated performer that refuses the script's settings (``CuratedPerformer.refusals``).
 CAST_ERROR_STATUS = "cast-error"
 CAST_FAILED_STATUS = "cast-failed"
 # Statuses that are reported but do not fail the run.
@@ -106,6 +107,8 @@ class ResultRecord(TypedDict):
     metric_warnings: list[str]
     # The simulation settings the case ran with (see saphirapy.simulation_settings).
     simulation_settings: dict[str, Any]
+    # Why the case's performer refused the script's settings, or "" (see CuratedPerformer.refusals).
+    cast_refused: str
 
 
 def _comparison_metadata(
@@ -142,17 +145,27 @@ def _option_dict(option) -> dict[str, Any]:
     }
 
 
+def _production_name(manager: BromRestagingManager, tree: ast.AST) -> str | None:
+    """The class name of the one production a script builds, or None if that is not clear."""
+    try:
+        instances = manager.find_production_instances(tree)
+    except AssertionError:  # it imports no productions
+        return None
+    return instances[0].production_class.__name__ if len(instances) == 1 else None
+
+
 def find_alternative_actors_for_production(production_file: Path) -> list[dict[str, Any]]:
     """
     Return the registered replacements for each cast target in a production file: the
     planning algorithms passed to ``easy_cast_and_build()`` (looked up by algorithm
     type), then the performers given for a role (looked up by role name in the
-    curated list). ``cast_call_index`` is the target's index in
-    ``BromRestagingManager.find_cast_targets``.
+    curated list, leaving out those that are not offered in this production).
+    ``cast_call_index`` is the target's index in ``BromRestagingManager.find_cast_targets``.
     """
     parsed_tree = ast.parse(production_file.read_text())
     manager = BromRestagingManager(output_dir=production_file.parent)
     actors: list[dict[str, Any]] = []
+    production_name = _production_name(manager, parsed_tree)
 
     for cast_call_index, target in enumerate(manager.find_cast_targets(parsed_tree)):
         if isinstance(target, RoleArgumentReference):
@@ -171,7 +184,7 @@ def find_alternative_actors_for_production(production_file: Path) -> list[dict[s
                     "parameter": target.parameter,
                     "alternatives": [
                         _option_dict(performer.to_option(target.production_var))
-                        for performer in performers_for_role(target.role)
+                        for performer in performers_for_role(target.role, production_name)
                         if performer.name != current_name
                     ],
                 }
@@ -534,6 +547,7 @@ def _normalize_result_file(file_path: Path) -> ResultRecord:
     comparison_metadata: dict[str, Any] = {}
     recorded_status: Any = None
     simulation_settings: dict[str, Any] = {}
+    cast_refused = ""
 
     try:
         payload = json.loads(file_path.read_text())
@@ -547,6 +561,7 @@ def _normalize_result_file(file_path: Path) -> ResultRecord:
         recorded_status = payload.get("status")
         if isinstance(payload.get("simulation_settings"), dict):
             simulation_settings = payload["simulation_settings"]
+        cast_refused = str(payload.get("cast_refused") or "")
         duration_seconds = str(payload.get("duration_seconds", "n/a"))
         comparison_type, comparison_metadata = _classify_comparison(payload, comparison_name)
         metrics_payload = payload.get("metrics")
@@ -577,6 +592,7 @@ def _normalize_result_file(file_path: Path) -> ResultRecord:
         "metric_definitions": metric_definitions,
         "metric_warnings": metric_warnings,
         "simulation_settings": simulation_settings,
+        "cast_refused": cast_refused,
     }
 
 
@@ -598,6 +614,18 @@ def _simulation_settings_lines(rows: list[ResultRecord]) -> list[str]:
     for (name, value, reason), cases in sorted(groups.items()):
         lines.append(f"- {name} = {value} ({reason}): {', '.join(sorted(cases))}")
     return lines
+
+
+def _refusal_lines(rows: list[ResultRecord]) -> list[str]:
+    """Why performers refused the script's settings, a line per case."""
+    refused = {row["production"]: row.get("cast_refused") for row in rows}
+    lines = [
+        # One line each, however the error was laid out
+        f"- {case}: {' '.join(reason.split())}"
+        for case, reason in sorted(refused.items())
+        if reason
+    ]
+    return ["", "Casts that refused the script's settings:", *lines] if lines else []
 
 
 def collect_result_records(results_directories: str) -> list[ResultRecord]:
@@ -923,6 +951,7 @@ def build_summary(
         f"Totals: {pass_count} passed, {timed_out}{cast_failed}{fail_count} failed{cast_errors}"
     )
     lines.extend(_simulation_settings_lines(rows))
+    lines.extend(_refusal_lines(rows))
     if parse_error_count:
         lines.append(f"Warning: {parse_error_count} result file(s) could not be parsed")
     _append_metric_warnings(lines, rows)

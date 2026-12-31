@@ -6,6 +6,7 @@ from brom_drake.productions.all import (
     CircleCalibration1,
     CornellTech1,
     CornellTech2,
+    CornerTracking1,
     GraspSelection1,
     KinematicMotionPlanningProduction,
     OfflineDynamicMotionPlanningProduction,
@@ -35,7 +36,13 @@ class TestRelatedProductions(unittest.TestCase):
     def test_the_standalone_productions_have_no_related_productions(self):
         self.assertEqual(
             STANDALONE_PRODUCTIONS,
-            [GraspSelection1, WarehouseLogistics1, CircleCalibration1, CornellTech2],
+            [
+                GraspSelection1,
+                WarehouseLogistics1,
+                CircleCalibration1,
+                CornerTracking1,
+                CornellTech2,
+            ],
         )
         for production in STANDALONE_PRODUCTIONS:
             with self.subTest(production=production.__name__):
@@ -48,7 +55,7 @@ class TestRelatedProductions(unittest.TestCase):
         self.assertEqual(related_production_names(CornellTech2), [])
         self.assertNotIn(CornellTech2, RELATED_PRODUCTIONS[OfflineDynamicMotionPlanningProduction])
 
-    def test_the_supported_set_is_the_eight_productions(self):
+    def test_the_supported_set_is_the_nine_productions(self):
         self.assertEqual(
             {prod.__name__ for prod in ALL_SUPPORTED_PRODUCTIONS},
             {
@@ -59,6 +66,7 @@ class TestRelatedProductions(unittest.TestCase):
                 "GraspSelection1",
                 "WarehouseLogistics1",
                 "CircleCalibration1",
+                "CornerTracking1",
                 "CornellTech2",
             },
         )

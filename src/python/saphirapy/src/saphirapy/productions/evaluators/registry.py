@@ -27,7 +27,10 @@ EVALUATORS: tuple[tuple[type[Evaluator], tuple[type, ...]], ...] = (
     (PlacementSuccessEvaluator, (brom_all.WarehouseLogistics1,)),
     (GraspSuccessEvaluator, (brom_all.GraspSelection1, brom_all.WarehouseLogistics1)),
     (PlannedMotionEvaluator, (brom_all.WarehouseLogistics1,)),
-    (ProductionMetricsEvaluator, (brom_all.CircleCalibration1, brom_all.CornellTech2)),
+    (
+        ProductionMetricsEvaluator,
+        (brom_all.CircleCalibration1, brom_all.CornerTracking1, brom_all.CornellTech2),
+    ),
 )
 
 
