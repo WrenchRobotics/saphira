@@ -101,7 +101,7 @@ outputs:
     description: Cases that timed out. They are reported but do not fail the run.
     value: ${{ steps.run-facade.outputs.timed-out-count }}
   cast-failed-count:
-    description: Cast cases (an alternative Saphira swapped in) that failed in simulation. They are reported but do not fail the run.
+    description: Cast cases (an alternative Saphira swapped in) that failed in simulation, or refused the script's settings. They are reported but do not fail the run.
     value: ${{ steps.run-facade.outputs.cast-failed-count }}
   cast-error-count:
     description: Cast cases that could not be set up (Saphira's or the production's casting contract broke). They fail the run and are counted in failed-count.
@@ -359,7 +359,7 @@ runs:
           echo "::notice::${timed_out_count}/${result_count} Saphira fanout cases timed out. Timeouts are reported but do not fail this check."
         fi
         if [ -n "$cast_failed_count" ] && [ "$cast_failed_count" != '0' ]; then
-          echo "::warning::${cast_failed_count}/${result_count} Saphira cast cases failed in simulation with an alternative Saphira swapped in. They are reported but do not fail this check."
+          echo "::warning::${cast_failed_count}/${result_count} Saphira cast cases failed with an alternative Saphira swapped in: in simulation, or because it refused the script's settings. They are reported but do not fail this check."
         fi
         cast_error_count="${{ steps.run-facade.outputs.cast-error-count }}"
         if [ -n "$cast_error_count" ] && [ "$cast_error_count" != '0' ]; then

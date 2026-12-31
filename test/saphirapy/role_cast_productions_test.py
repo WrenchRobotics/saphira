@@ -73,6 +73,23 @@ class RoleCastProductionsTest(unittest.TestCase):
         self.assertLess(errors["position_command"], 0.03)
         self.assertLess(errors["shaped_position_command"], 0.1 * errors["position_command"])
 
+    def test_no_servo_refuses_the_starter_as_saphira_runs_it(self):
+        """Test the time step that Saphira itself chooses."""
+        with TemporaryDirectory() as tmp:
+            source = Path(tmp) / "starter.py"
+            source.write_text(get_production_info("CornerTracking1").starter_text())
+            (target,) = find_alternative_actors_for_production(source)
+            for option in target["alternatives"]:
+                if option["name"] == "armour":
+                    continue
+                with self.subTest(performer=option["name"]):
+                    result = restage_and_run_one(
+                        source, "CornerTracking1", Path(tmp), make_swap(target, option)
+                    )
+                    self.assertEqual(result["exit_code"], 0)
+                    self.assertTrue(result["cast_built"])
+                    self.assertNotIn("cast_refused", result)
+
     def test_a_servo_that_refuses_the_time_step_is_not_a_cast_error(self):
         script = (
             "from brom_drake.all import CornerTracking1\n"

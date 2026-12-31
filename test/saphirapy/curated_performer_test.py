@@ -157,6 +157,22 @@ class RunsInTest(unittest.TestCase):
         self.assertIn("position_command", names)
         self.assertIn("shaped_position_command", names)
 
+    def test_only_a_performers_own_refusal_counts(self):
+        unstable = f"{performer_registry.UNSTABLE_SERVO} at a time step of 0.004 s"
+        servo, armour = ("position_command", self.ROLE), ("armour", self.ROLE)
+        for swaps, error, expected in [
+            ([servo], unstable, True),
+            ([("bidirectional_rrt", None), servo], unstable, True),
+            ([armour], unstable, False),
+            ([("position_command", "OnlineMotionPlanner")], unstable, False),
+            ([servo], "position_gain must be positive; received 0.", False),
+            ([servo, armour], "the performer has no port called torque", False),
+            ([servo], "", False),
+            ([], unstable, False),
+        ]:
+            with self.subTest(swaps=swaps, error=error):
+                self.assertEqual(performer_registry.cast_refusal(swaps, error), expected)
+
     def test_the_wrench_api_cannot_ask_for_one_that_does_not_run(self):
         with tempfile.TemporaryDirectory() as directory:
             script = Path(directory) / "script.py"

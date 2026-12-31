@@ -228,11 +228,14 @@ class TestGitHubActionContracts(unittest.TestCase):
             path = results_directory / "alternative.json"
             payload = json.loads(path.read_text())
             payload["status"] = "cast-failed"
+            payload["cast_refused"] = "too strong\n  at 4 ms"
             path.write_text(json.dumps(payload))
 
             summary = build_summary(str(results_directory))
 
             self.assertIn("Totals: 1 passed, 1 cast failed, 1 failed", summary)
+            self.assertIn("- alternative: too strong at 4 ms", summary)
+            self.assertEqual(summary.count("refused the script's settings"), 1)
 
     def test_summary_counts_cast_errors_as_failures(self):
         with TemporaryDirectory() as tmpdir:

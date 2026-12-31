@@ -107,6 +107,8 @@ class ResultRecord(TypedDict):
     metric_warnings: list[str]
     # The simulation settings the case ran with (see saphirapy.simulation_settings).
     simulation_settings: dict[str, Any]
+    # Why the case's performer refused the script's settings, or "" (see CuratedPerformer.refusals).
+    cast_refused: str
 
 
 def _comparison_metadata(
@@ -545,6 +547,7 @@ def _normalize_result_file(file_path: Path) -> ResultRecord:
     comparison_metadata: dict[str, Any] = {}
     recorded_status: Any = None
     simulation_settings: dict[str, Any] = {}
+    cast_refused = ""
 
     try:
         payload = json.loads(file_path.read_text())
@@ -558,6 +561,7 @@ def _normalize_result_file(file_path: Path) -> ResultRecord:
         recorded_status = payload.get("status")
         if isinstance(payload.get("simulation_settings"), dict):
             simulation_settings = payload["simulation_settings"]
+        cast_refused = str(payload.get("cast_refused") or "")
         duration_seconds = str(payload.get("duration_seconds", "n/a"))
         comparison_type, comparison_metadata = _classify_comparison(payload, comparison_name)
         metrics_payload = payload.get("metrics")
@@ -588,6 +592,7 @@ def _normalize_result_file(file_path: Path) -> ResultRecord:
         "metric_definitions": metric_definitions,
         "metric_warnings": metric_warnings,
         "simulation_settings": simulation_settings,
+        "cast_refused": cast_refused,
     }
 
 
@@ -609,6 +614,18 @@ def _simulation_settings_lines(rows: list[ResultRecord]) -> list[str]:
     for (name, value, reason), cases in sorted(groups.items()):
         lines.append(f"- {name} = {value} ({reason}): {', '.join(sorted(cases))}")
     return lines
+
+
+def _refusal_lines(rows: list[ResultRecord]) -> list[str]:
+    """Why performers refused the script's settings, a line per case."""
+    refused = {row["production"]: row.get("cast_refused") for row in rows}
+    lines = [
+        # One line each, however the error was laid out
+        f"- {case}: {' '.join(reason.split())}"
+        for case, reason in sorted(refused.items())
+        if reason
+    ]
+    return ["", "Casts that refused the script's settings:", *lines] if lines else []
 
 
 def collect_result_records(results_directories: str) -> list[ResultRecord]:
@@ -934,6 +951,7 @@ def build_summary(
         f"Totals: {pass_count} passed, {timed_out}{cast_failed}{fail_count} failed{cast_errors}"
     )
     lines.extend(_simulation_settings_lines(rows))
+    lines.extend(_refusal_lines(rows))
     if parse_error_count:
         lines.append(f"Warning: {parse_error_count} result file(s) could not be parsed")
     _append_metric_warnings(lines, rows)

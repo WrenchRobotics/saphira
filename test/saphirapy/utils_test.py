@@ -1,6 +1,9 @@
 from brom_drake.productions.all import ChemLab1, ChemLab2, CornellTech1, ShelfPlanning1
-from brom_drake.productions.all import BaseProduction
-from saphirapy.productions.relationships import related_production_names, supported_production_infos
+from saphirapy.productions.relationships import (
+    RELATED_PRODUCTIONS,
+    related_production_names,
+    supported_production_infos,
+)
 from saphirapy.utils import find_all_alternative_productions
 import unittest
 
@@ -19,7 +22,8 @@ class TestUtils(unittest.TestCase):
     def test_related_productions_are_the_ones_with_the_same_direct_parent(self):
         supported = [info.production_class for info in supported_production_infos()]
         for production in supported:
-            parents = set(production.__bases__) - {BaseProduction}
+            # (The tracking productions share a parent too, but are standalone)
+            parents = set(production.__bases__) & set(RELATED_PRODUCTIONS)
             same_parent = {
                 other.__name__
                 for other in supported
