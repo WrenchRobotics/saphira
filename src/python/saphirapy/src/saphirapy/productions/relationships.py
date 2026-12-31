@@ -10,6 +10,7 @@ from brom_drake.productions.all import (
     KinematicMotionPlanningProduction,
     OfflineDynamicMotionPlanningProduction,
 )
+from brom_drake.productions.types import WristPathTrackingProduction
 from brom_drake.productions.catalog import (
     ProductionInfo,
     ProductionTask,
@@ -18,35 +19,34 @@ from brom_drake.productions.catalog import (
 )
 
 
-# The motion-planning tasks Saphira supports, keyed by the parent class that
-# detect_production_map.py checks a detected production against with issubclass.
-SUPPORTED_MOTION_PLANNING_TASKS: dict[type, ProductionTask] = {
+# The tasks whose productions Saphira swaps for one another, keyed by the parent class that
+# detect_production_map.py checks a detected production against with issubclass. The catalog's
+# stable productions of a task with that parent are related, so a production joins them when
+# brom_drake marks it stable, without a change here.
+SUPPORTED_TASKS: dict[type, ProductionTask] = {
     KinematicMotionPlanningProduction: ProductionTask.kKinematicMotionPlanning,
     OfflineDynamicMotionPlanningProduction: ProductionTask.kDynamicMotionPlanning,
+    WristPathTrackingProduction: ProductionTask.kTrajectoryTracking,
 }
 
 # Productions Saphira runs on their own, with no related productions to swap in: their fanout is
 # conditions cases only. Named one by one, because the catalog does not mark them stable yet
-# (both are experimental), so a status filter would drop them. WarehouseLogistics1 is the only
+# (they are experimental), so a status filter would drop them. WarehouseLogistics1 is the only
 # pick-and-place production that runs (ChemLab3 is broken), so it has nothing to swap in either.
 #
-# CircleCalibration1 and CornerTracking1 (trajectory tracking) and CornellTech2 (online planning
-# with a tracker) are standalone too: their casts swap the performers for their roles. The two
-# tracking productions take the same role, but not in one script: they run different arms by
-# default and take different arguments. CornellTech2 is a subclass of CornellTech1, so
+# CornellTech2 (online planning with a tracker) is standalone too: its casts swap the performers
+# for its roles, and no other production takes the same ones. It is a subclass of CornellTech1, so
 # the standalone list is checked before the related productions.
 STANDALONE_PRODUCTION_NAMES: tuple[str, ...] = (
     "GraspSelection1",
     "WarehouseLogistics1",
-    "CircleCalibration1",
-    "CornerTracking1",
     "CornellTech2",
 )
 
 
 def _related_productions() -> dict[type, list[type]]:
     related: dict[type, list[type]] = {}
-    for parent_class, task in SUPPORTED_MOTION_PLANNING_TASKS.items():
+    for parent_class, task in SUPPORTED_TASKS.items():
         related[parent_class] = [
             info.production_class
             for info in list_productions(task=task, status="stable")

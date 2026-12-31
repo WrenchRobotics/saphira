@@ -18,6 +18,7 @@ from saphirapy.custom_metrics import (
     defines_custom_metrics,
     merge_metrics,
 )
+from saphirapy.production_swap import constants
 from saphirapy.productions.evaluators.registry import evaluators_for, metric_definitions
 from saphirapy.productions.performer_registry import cast_refusal
 from saphirapy.simulation_settings import resolve_simulation_settings
@@ -327,6 +328,7 @@ def restage_and_run_one(
         raise ValueError(f"Could not resolve production class named {production_class_name}.")
 
     new_tree = manager.replace_production_in_ast(parsed_tree, production_ref, alt_production)
+    swap_notes = list(manager.swap_notes)
     if scenario is not None:
         # The facade checked remote values already; check again, since this is where they run.
         scenario = validate_scenario(production_class_name, scenario)
@@ -336,7 +338,9 @@ def restage_and_run_one(
         alt_production,
         scenario,
         actor_variant,
-        _script_constructor_call(manager, parsed_tree, production_ref),
+        # (After the swap, so with the settings that this production gets)
+        _script_constructor_call(manager, new_tree, production_ref),
+        constants(new_tree),
     )
     applied = scenario
     if suggested_values:
@@ -399,6 +403,10 @@ def restage_and_run_one(
             result["cast_refused"] = error
     if scenario is not None:
         result["scenario"] = scenario
+    if swap_notes:
+        result["swap_notes"] = swap_notes
+        for note in swap_notes:
+            print(f"Saphira: {note}")
     if simulation_report:
         result["simulation_settings"] = simulation_report
         for name, entry in simulation_report.items():

@@ -13,6 +13,7 @@ from brom_drake.productions.all import (
     ShelfPlanning1,
     WarehouseLogistics1,
 )
+from brom_drake.productions.types import WristPathTrackingProduction
 
 from saphirapy.productions.relationships import (
     ALL_SUPPORTED_PRODUCTIONS,
@@ -30,19 +31,14 @@ class TestRelatedProductions(unittest.TestCase):
             {
                 KinematicMotionPlanningProduction: [ChemLab1, ShelfPlanning1],
                 OfflineDynamicMotionPlanningProduction: [ChemLab2, CornellTech1],
+                WristPathTrackingProduction: [CircleCalibration1, CornerTracking1],
             },
         )
 
     def test_the_standalone_productions_have_no_related_productions(self):
         self.assertEqual(
             STANDALONE_PRODUCTIONS,
-            [
-                GraspSelection1,
-                WarehouseLogistics1,
-                CircleCalibration1,
-                CornerTracking1,
-                CornellTech2,
-            ],
+            [GraspSelection1, WarehouseLogistics1, CornellTech2],
         )
         for production in STANDALONE_PRODUCTIONS:
             with self.subTest(production=production.__name__):
@@ -74,6 +70,8 @@ class TestRelatedProductions(unittest.TestCase):
     def test_related_names_leave_out_the_production_itself(self):
         self.assertEqual(related_production_names(ShelfPlanning1), ["ChemLab1"])
         self.assertEqual(related_production_names(ChemLab2), ["CornellTech1"])
+        self.assertEqual(related_production_names(CircleCalibration1), ["CornerTracking1"])
+        self.assertEqual(related_production_names(CornerTracking1), ["CircleCalibration1"])
 
     def test_every_supported_entry_has_a_starter(self):
         infos = supported_production_infos()

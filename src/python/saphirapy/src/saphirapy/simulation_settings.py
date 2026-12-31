@@ -23,6 +23,8 @@ import ast
 import inspect
 from typing import Any, Mapping
 
+from saphirapy.production_swap import script_arm
+
 SIMULATION_SUBJECT = "simulation"
 
 
@@ -85,6 +87,7 @@ def resolve_simulation_settings(
     scenario: Mapping[str, Any] | None,
     actor_variant: Any,
     script_call: ast.Call | None,
+    known: Mapping[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
     """
     The simulation settings one case runs with.
@@ -94,7 +97,8 @@ def resolve_simulation_settings(
     the case and the script leave open) and a report for the result file: for each field, its
     ``value``, ``reason`` and ``source`` (``"suggested"``, ``"case"`` when the case's scenario sets
     it, or ``"script"`` when the script's constructor call does; then ``suggested`` holds what
-    Saphira would have used).
+    Saphira would have used). ``known`` holds the script's constants (see
+    ``saphirapy.production_swap.constants``), to read the arm that its call chooses.
     """
     names = simulation_field_names(production_class)
     if not names:
@@ -102,7 +106,9 @@ def resolve_simulation_settings(
     scenario = dict(scenario or {})
     suggest = getattr(production_class, "suggested_simulation_settings", None)
     chosen: dict[str, tuple[Any, str]] = {}
-    for name, setting in (suggest(scenario) if suggest is not None else {}).items():
+    arm = script_arm(script_call, production_class, known or {})
+    robot = {**({} if arm is None else {"arm": arm}), **scenario}
+    for name, setting in (suggest(robot) if suggest is not None else {}).items():
         chosen[name] = (setting.value, setting.reason)
     for name, (value, reason) in performer_requirements(production_class, actor_variant).items():
         current = chosen.get(name)

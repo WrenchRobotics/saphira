@@ -80,8 +80,8 @@ class TestCatalog(unittest.TestCase):
         self.assertEqual(self.by_name["CornellTech1"]["related"], ["ChemLab2"])
         self.assertEqual(self.by_name["GraspSelection1"]["related"], [])
         self.assertEqual(self.by_name["WarehouseLogistics1"]["related"], [])
-        self.assertEqual(self.by_name["CircleCalibration1"]["related"], [])
-        self.assertEqual(self.by_name["CornerTracking1"]["related"], [])
+        self.assertEqual(self.by_name["CircleCalibration1"]["related"], ["CornerTracking1"])
+        self.assertEqual(self.by_name["CornerTracking1"]["related"], ["CircleCalibration1"])
         self.assertEqual(self.by_name["CornellTech2"]["related"], [])
 
     def test_the_other_entries_are_coming_to_saphira(self):

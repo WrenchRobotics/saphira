@@ -22,6 +22,8 @@ A case that reports metrics also has `metrics` (metric name to number), `metric_
 
 A case whose production suggests simulation settings also has `simulation_settings`: for each setting (such as `time_step`), its `value`, its `reason` ("suggested for armour on the Kinova Gen3") and its `source`: `suggested`, or `case` or `script` when the case's scenario or your script set it, with the suggestion kept under `suggested`. See [Simulation settings](configuration.md#simulation-settings).
 
+A production case whose script passes settings that the related production does not take also has `swap_notes`: a sentence for each one that was left out, and for a changed arm.
+
 ## Comparisons
 
 The job summary and PR comment group cases by comparison type: actor cases under **Actor Comparison**, where a case that swaps several cast calls names each swap in the Actor row (`planner=armour, tracker=armour`) and lists their cast calls (`0, 1`), and its `comparison_metadata` describes each one by its cast call (`swap.0.actor`, and for a role `swap.0.parameter` and `swap.0.role`), with the roles it changed in `roles-changed`; related productions under **Production Comparison**, and start-state cases under **Start-State Comparison**. The start-state table lists the values each case changed, next to the production run under its default conditions. Each changed value is also in the case's `comparison_metadata` as `scenario.<parameter>`. Numbers and choice IDs appear as written (`path_to_object = ycb_009_gelatin_box`), lists and poses as compact JSON, and `null` as `default`.

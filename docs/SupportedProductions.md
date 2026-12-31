@@ -10,11 +10,11 @@ Saphira runs scripts that build and simulate these brom_drake productions:
 | Offline dynamic motion planning | `CornellTech1` | `ChemLab2` |
 | Grasping | `GraspSelection1` | None |
 | Pick and place | `WarehouseLogistics1` | None |
-| Trajectory tracking around a circle, on the Trossen WidowX AI by default | `CircleCalibration1` | None |
-| Trajectory tracking around corners, on the UFACTORY 850 | `CornerTracking1` | None |
+| Trajectory tracking around a circle, on the Trossen WidowX AI by default | `CircleCalibration1` | `CornerTracking1` |
+| Trajectory tracking around corners, on the UFACTORY 850 | `CornerTracking1` | `CircleCalibration1` |
 | Online motion planning with a tracker | `CornellTech2` | None |
 
-Related productions can be swapped into a script for production fanout. Productions without
+Related productions have the same parent class in brom_drake and are marked stable in its catalog. They can be swapped into a script for production fanout. Productions without
 related entries can still run other applicable cases, such as cast and start-state variations.
 
 ## Trackers Saphira can cast
