@@ -5,6 +5,7 @@ import sys
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
+from .production_swap import fit_constructor_call, renamed_settings
 from .syntax_tree.production_reference import ProductionReference
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 from .utils import find_all_alternative_productions
@@ -40,6 +41,8 @@ CastTarget = CastCallReference | RoleArgumentReference
 CAST_BUILT_FLAG = "__saphira_cast_built__"
 #: Where the text of the error that ended a restaged script is kept, on its module
 SCRIPT_ERROR = "__saphira_error__"
+#: Settings of the tracking productions that cannot be given together
+START_SETTINGS = ("start_configuration", "start_offset")
 
 
 def production_role_names(production_class: type) -> List[str]:
@@ -1040,7 +1043,12 @@ class BromRestagingManager:
             # Replace the original production class with the new production class in the node
             node.value.func = ast.Name(id=new_production.__name__, ctx=ast.Load())
 
-        return out
+            #: What had to change in the script's settings; see saphirapy.production_swap
+            self.swap_notes = fit_constructor_call(
+                node.value, ref.production_class, new_production
+            )
+
+        return ast.fix_missing_locations(out)
 
     def apply_scenario_in_ast(
         self,
@@ -1086,9 +1094,18 @@ class BromRestagingManager:
         call = node.value
 
         replaced = set(values)
+        # The script may pass a setting by the name it had in an older brom_drake
+        replaced.update(
+            old for old, new in renamed_settings(production_class).items() if new in values
+        )
         for group in production_class.Scenario.mutually_exclusive:
             if any(values.get(name) is not None for name in group):
                 replaced.update(group)
+
+        # Two ways to choose where the arm starts, of which a production takes one
+        for name, other in (START_SETTINGS, START_SETTINGS[::-1]):
+            if values.get(name):
+                replaced.add(other)
 
         self._move_positional_arguments_to_keywords(call, production_class, replaced)
         call.keywords = [keyword for keyword in call.keywords if keyword.arg not in replaced]

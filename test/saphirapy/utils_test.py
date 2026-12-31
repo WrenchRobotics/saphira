@@ -22,7 +22,6 @@ class TestUtils(unittest.TestCase):
     def test_related_productions_are_the_ones_with_the_same_direct_parent(self):
         supported = [info.production_class for info in supported_production_infos()]
         for production in supported:
-            # (The tracking productions share a parent too, but are standalone)
             parents = set(production.__bases__) & set(RELATED_PRODUCTIONS)
             same_parent = {
                 other.__name__

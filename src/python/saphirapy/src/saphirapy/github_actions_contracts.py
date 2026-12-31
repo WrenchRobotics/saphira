@@ -109,6 +109,8 @@ class ResultRecord(TypedDict):
     simulation_settings: dict[str, Any]
     # Why the case's performer refused the script's settings, or "" (see CuratedPerformer.refusals).
     cast_refused: str
+    # The script's settings that could not go to a related production (saphirapy.production_swap).
+    swap_notes: list[str]
 
 
 def _comparison_metadata(
@@ -548,6 +550,7 @@ def _normalize_result_file(file_path: Path) -> ResultRecord:
     recorded_status: Any = None
     simulation_settings: dict[str, Any] = {}
     cast_refused = ""
+    swap_notes: list[str] = []
 
     try:
         payload = json.loads(file_path.read_text())
@@ -562,6 +565,8 @@ def _normalize_result_file(file_path: Path) -> ResultRecord:
         if isinstance(payload.get("simulation_settings"), dict):
             simulation_settings = payload["simulation_settings"]
         cast_refused = str(payload.get("cast_refused") or "")
+        if isinstance(payload.get("swap_notes"), list):
+            swap_notes = [str(note) for note in payload["swap_notes"]]
         duration_seconds = str(payload.get("duration_seconds", "n/a"))
         comparison_type, comparison_metadata = _classify_comparison(payload, comparison_name)
         metrics_payload = payload.get("metrics")
@@ -593,6 +598,7 @@ def _normalize_result_file(file_path: Path) -> ResultRecord:
         "metric_warnings": metric_warnings,
         "simulation_settings": simulation_settings,
         "cast_refused": cast_refused,
+        "swap_notes": swap_notes,
     }
 
 
@@ -614,6 +620,16 @@ def _simulation_settings_lines(rows: list[ResultRecord]) -> list[str]:
     for (name, value, reason), cases in sorted(groups.items()):
         lines.append(f"- {name} = {value} ({reason}): {', '.join(sorted(cases))}")
     return lines
+
+
+def _swap_note_lines(rows: list[ResultRecord]) -> list[str]:
+    """What changed in the script's settings to run it in a related production."""
+    lines = [
+        f"- {row['production']}: {' '.join(note.split())}"
+        for row in sorted(rows, key=lambda row: row["production"])
+        for note in row.get("swap_notes") or []
+    ]
+    return ["", "Settings that did not carry over:", *lines] if lines else []
 
 
 def _refusal_lines(rows: list[ResultRecord]) -> list[str]:
@@ -951,6 +967,7 @@ def build_summary(
         f"Totals: {pass_count} passed, {timed_out}{cast_failed}{fail_count} failed{cast_errors}"
     )
     lines.extend(_simulation_settings_lines(rows))
+    lines.extend(_swap_note_lines(rows))
     lines.extend(_refusal_lines(rows))
     if parse_error_count:
         lines.append(f"Warning: {parse_error_count} result file(s) could not be parsed")
