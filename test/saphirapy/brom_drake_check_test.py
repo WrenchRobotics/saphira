@@ -42,6 +42,9 @@ class TestReleasePins(unittest.TestCase):
 
 
 class TestMismatchMessage(unittest.TestCase):
+    #: What to install locally: brom_drake alone would accept another Drake
+    BOTH = f"brom_drake==1.2.6 and drake=={version('drake')}"
+
     def test_says_nothing_when_versions_match_or_none_was_installed(self):
         fetch = mock.Mock(side_effect=AssertionError("should not fetch"))
         self.assertIsNone(mismatch_message("1.2.5", "1.2.5", fetch))
@@ -52,11 +55,12 @@ class TestMismatchMessage(unittest.TestCase):
         self.assertIn("Your workflow installed brom_drake 1.2.5", message)
         self.assertIn("runs brom_drake 1.2.6", message)
         self.assertIn("use saphira-run@v0.3.1", message)
+        self.assertIn(self.BOTH, message)
 
     def test_says_how_to_match_when_no_release_pins_it(self):
         message = mismatch_message("1.2.3", "1.2.6", lambda url: RELEASES)
         self.assertIn("No Saphira release pins brom_drake 1.2.3", message)
-        self.assertIn("brom_drake==1.2.6", message)
+        self.assertIn(self.BOTH, message)
 
     def test_falls_back_to_the_releases_page_when_github_is_unreachable(self):
         def unreachable(url):
@@ -64,7 +68,7 @@ class TestMismatchMessage(unittest.TestCase):
 
         message = mismatch_message("1.2.3", "1.2.6", unreachable)
         self.assertIn(brom_drake_check.RELEASES_PAGE, message)
-        self.assertIn("brom_drake==1.2.6", message)
+        self.assertIn(self.BOTH, message)
 
 
 class TestMain(unittest.TestCase):

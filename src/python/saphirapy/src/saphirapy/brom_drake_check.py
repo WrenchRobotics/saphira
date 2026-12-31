@@ -8,8 +8,8 @@ version when there is one. Saphira never switches releases by itself.
 
     saphira-check-brom-drake --installed-before 1.2.3
 
-The release workflow writes "Pins brom_drake X.Y.Z and Drake X.Y.Z." into each release's notes, which is how a
-release's pin is found here without downloading anything else.
+The release workflow writes "Pins brom_drake X.Y.Z and Drake X.Y.Z." into each release's notes,
+which is how a release's pin is found here without downloading anything else.
 """
 
 import argparse
@@ -68,22 +68,24 @@ def mismatch_message(
         f"Your workflow installed brom_drake {installed_before}, but this Saphira release runs "
         f"brom_drake {running}, so Saphira replaced it for this run."
     )
+    # brom_drake accepts older Drakes too, which can give other results
+    both = f"brom_drake=={running} and drake=={version('drake')}"
     try:
         tag = find_release_pinning(installed_before, fetch(RELEASES_URL))
     except Exception:
         return (
             f"{message} To keep your version, use the Saphira release that pins it "
-            f"({RELEASES_PAGE}); to match Saphira locally, install brom_drake=={running}."
+            f"({RELEASES_PAGE}); to match Saphira locally, install {both}."
         )
     if tag:
         return (
             f"{message} Saphira {tag} pins brom_drake {installed_before}: use "
-            f"saphira-run@{tag} to keep it, or install brom_drake=={running} locally to match "
+            f"saphira-run@{tag} to keep it, or install {both} locally to match "
             "this release."
         )
     return (
         f"{message} No Saphira release pins brom_drake {installed_before}; install "
-        f"brom_drake=={running} locally to match Saphira."
+        f"{both} locally to match Saphira."
     )
 
 

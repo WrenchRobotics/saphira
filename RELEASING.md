@@ -40,13 +40,14 @@ the release's catalog matches what users' runners install. Raising the pin is a 
 it reaches every user on `@v0` with the next release. Raise it in its own pull request, where the
 Starters workflow runs every supported production's starter against the new version.
 
-The same goes for Drake, which saphirapy also pins to one exact version. A new Drake can change
-results without breaking anything, and the Starters workflow only checks that the starters run. So
-also compare every starter's metrics on the old and the new version, list what changed in the pull
-request, and name it in the release notes. Such a change does not need a new major version.
+The same goes for Drake, which saphirapy also pins to one exact version. A new version of either
+can change results without breaking anything, and the Starters workflow only checks that the
+starters run. So also compare every starter's metrics on the old and the new version, on each arm
+its production supports, and list what changed in the pull request. The generated release notes
+won't say it, so add it to them by hand. Such a change does not need a new major version.
 
 ## Breaking changes
 
-Removing or renaming an input or output, or changing a default so that results change, needs a new
-major version. Tag `v1.0.0`; the workflow creates `v1` and leaves `v0` alone, so existing users are
-not broken. Update the README examples to the new major version.
+Removing or renaming an input or output, or changing a default so that results change (other than by
+raising a pin, see above), needs a new major version. Tag `v1.0.0`; the workflow creates `v1` and
+leaves `v0` alone, so existing users are not broken. Update the README examples to the new major version.
