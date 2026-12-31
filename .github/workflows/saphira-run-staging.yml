@@ -37,8 +37,8 @@ jobs:
           # seeds/saphira/grasping.json, so staging must have that file seeded.
           - name: Grasping
             path-to-example-run: src/examples/grasping2/ycb_grasp.py
-          # CornerTracking1's remote cases start the arm away from the path. They are in the
-          # backend's seeds/saphira/tracking.json, so staging must have that file seeded.
+          # CornerTracking1's remote cases change its speed, its load or where it starts. The check
+          # needs all of those in the backend's seeds/saphira/tracking.json seeded on staging.
           - name: Tracking
             path-to-example-run: src/examples/tracking1/corner_tracking.py
             # Narrowed to the robot, as the workflow new users start from is.
