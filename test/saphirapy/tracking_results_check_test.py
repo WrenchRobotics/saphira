@@ -1,4 +1,4 @@
-"""The staging workflow's check on how the arm behaved in a CornerTracking1 run."""
+"""The staging and production workflows' check on how the arm behaved in a CornerTracking1 run."""
 
 import copy
 import importlib.util
